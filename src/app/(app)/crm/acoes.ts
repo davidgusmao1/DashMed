@@ -53,6 +53,20 @@ export async function registrarContato(fd: FormData): Promise<Retorno> {
   return { ok: true, texto: "Ligação registrada." };
 }
 
+/** O dia de chamar o paciente de novo (vazio = sem data). É o campo "Chamar
+ *  em" do cartão na coluna "Chamar futuro" (David, 27/11/26). */
+export async function definirRetorno(terapiaId: string, dia: string): Promise<Retorno> {
+  if (!(await usuarioAtual())) return SESSAO;
+  const data = dia ? lerData(dia) : null;
+  if (dia && !data) return { ok: false, texto: "Data inválida." };
+  const supabase = await supabaseServidor();
+  const { error, count } = await supabase.from("terapias").update({ retornar_em: data }, { count: "exact" }).eq("id", terapiaId);
+  if (error) return { ok: false, texto: `Não salvou a data: ${error.message}` };
+  if (!count) return { ok: false, texto: "Não salvou a data: o cartão não existe mais ou você não tem acesso a ele." };
+  revalidar();
+  return { ok: true, texto: data ? "Data salva." : "Data apagada." };
+}
+
 /** Quem cuida do cartão (vazio = ninguém). */
 export async function atribuir(terapiaId: string, responsavelId: string): Promise<Retorno> {
   if (!(await usuarioAtual())) return SESSAO;

@@ -59,8 +59,9 @@ export function RegistrarLigacao({ terapiaId, etapaAtual, retornarEm, aoRegistra
           </select>
         </div>
         <div>
-          <label className="rotulo" htmlFor={`retorno-${terapiaId}`}>Ligar de novo em</label>
-          <input id={`retorno-${terapiaId}`} name="retornar_em" type="date" defaultValue={retornarEm ?? ""} className="campo" />
+          {/* em "Chamar futuro" a data é o que põe o lembrete no calendário: sem ela o cartão fica sem dia */}
+          <label className="rotulo" htmlFor={`retorno-${terapiaId}`}>{etapa === "chamar_futuro" ? "Chamar em (obrigatório)" : "Ligar de novo em"}</label>
+          <input id={`retorno-${terapiaId}`} name="retornar_em" type="date" defaultValue={retornarEm ?? ""} required={etapa === "chamar_futuro"} className="campo" />
         </div>
       </div>
       <div>

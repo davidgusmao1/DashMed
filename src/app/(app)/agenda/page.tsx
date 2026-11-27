@@ -61,7 +61,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
       // Agenda = renovação por data: tem vencimento e está em contato ou já
       // foi feita e vai vencer. Sem vencimento (ex.: cirurgia a resgatar) o
       // lugar é o CRM (David, 11/11/26).
-      q = q.in("situacao", ["a_chamar", "tentativa", "em_conversa", "realizado"]).eq("revisar", false).not("vence_em", "is", null);
+      q = q.in("situacao", ["a_chamar", "tentativa", "em_conversa", "chamar_futuro", "realizado"]).eq("revisar", false).not("vence_em", "is", null);
       if (limite) q = q.lte("vence_em", limite);
       return q;
     }

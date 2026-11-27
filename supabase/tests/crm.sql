@@ -140,6 +140,44 @@ begin
     coalesce(current_setting('dashmed.importando', true), '') = '', coalesce(current_setting('dashmed.importando', true), 'null'));
 end $$;
 
+-- 0022: coluna "Chamar futuro" e resultado "quer fazer mais para frente"
+do $$
+declare
+  t record;
+  ah uuid;
+  outra uuid;
+  v int;
+begin
+  select tr.id into ah from terapias tr join pacientes p on p.id = tr.paciente_id
+   where p.chave_importacao like 'paciente teste crm%' and tr.procedimento = 'AH';
+  perform registrar_contato(ah, 'quer_futuro', 'quer fazer em março', 'chamar_futuro', '2027-03-15');
+  select situacao, retornar_em, ultimo_resultado, situacao_auto into t from terapias where id = ah;
+  insert into resultado values (25, 'ligação "quer fazer mais para frente" leva o cartão para Chamar futuro com a data',
+    t.situacao = 'chamar_futuro' and t.retornar_em = '2027-03-15' and t.ultimo_resultado = 'quer_futuro' and not t.situacao_auto, row_to_json(t)::text);
+
+  -- arrastar para a coluna e escolher a data no cartão (campo "Chamar em")
+  select tr.id into outra from terapias tr join pacientes p on p.id = tr.paciente_id
+   where p.chave_importacao like 'paciente teste crm%' and tr.procedimento = 'Outra';
+  update terapias set situacao = 'chamar_futuro' where id = outra;
+  update terapias set retornar_em = '2027-06-01' where id = outra;
+  get diagnostics v = row_count;
+  select situacao, retornar_em into t from terapias where id = outra;
+  insert into resultado values (26, 'arrastar para Chamar futuro e escolher a data no cartão', v = 1 and t.situacao = 'chamar_futuro' and t.retornar_em = '2027-06-01', row_to_json(t)::text);
+
+  -- a importação não tira o cartão da coluna em que uma pessoa pôs
+  perform importar_planilha('9b765265-4625-43b0-8257-b2fd1de178ef', 'depois.xlsx', '{"AH": 6}',
+    '[{"linha":2,"paciente":"Paciente Teste Crm","chave":"paciente teste crm|1963-03-05","chave_nome":"paciente teste crm","nascimento":"1963-03-05","data":"2026-01-10","procedimento":"AH","original":"AH","marca":null,"realizado":true}]');
+  select situacao into t from terapias where id = ah;
+  insert into resultado values (27, 'importação nova não tira o cartão de Chamar futuro (humano ganha)', t.situacao = 'chamar_futuro', t.situacao);
+
+  begin
+    update terapias set situacao = 'coluna_inventada' where id = outra;
+    insert into resultado values (28, 'etapa fora da lista é recusada', false, 'passou');
+  exception when check_violation then
+    insert into resultado values (28, 'etapa fora da lista é recusada', true, sqlerrm);
+  end;
+end $$;
+
 -- ── como alguém de outro cliente ────────────────────────────────────────
 set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000b1","role":"authenticated"}';
 
@@ -158,6 +196,9 @@ begin
   select t.id into atq from terapias t join pacientes p on p.id = t.paciente_id
    where p.chave_importacao like 'paciente teste crm%' and t.procedimento = 'ATQ/MAKO';
   set local role authenticated;
+  update terapias set retornar_em = '2030-01-01' where id = atq;
+  get diagnostics v = row_count;
+  insert into resultado values (29, 'de fora: não muda a data de chamar do cartão dos outros', v = 0, v::text);
   begin
     perform registrar_contato(atq, 'agendou', null, 'agendado', null);
     insert into resultado values (16, 'de fora: não registra ligação no cartão dos outros', false, 'passou');
@@ -188,8 +229,8 @@ do $$
 declare v int;
 begin
   select count(*) into v from auditoria where tabela = 'contatos' and usuario_id = '00000000-0000-4000-8000-0000000000a1';
-  -- 2 ligações no bloco do resgate + 1 no bloco da etapa automática (teste 22)
-  insert into resultado values (19, 'auditoria registra as ligações e quem fez', v = 3, v::text);
+  -- 2 ligações no bloco do resgate + 1 no da etapa automática (teste 22) + 1 no de Chamar futuro (teste 25)
+  insert into resultado values (19, 'auditoria registra as ligações e quem fez', v = 4, v::text);
 end $$;
 
 -- placar e desfaz tudo (a mensagem de erro volta cortada perto de mil caracteres)

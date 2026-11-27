@@ -13,6 +13,7 @@ import { telefoneBR } from "@/lib/telefone";
 import { moverEtapa } from "./acoes";
 import { EscolherResponsavel, RegistrarLigacao } from "./registrar-ligacao";
 import BotaoApolo from "../apolo/botao";
+import ChamarFuturo from "./chamar-futuro";
 
 export type Cartao = {
   id: string;
@@ -45,8 +46,10 @@ function iniciais(nome: string): string {
   return nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("");
 }
 
-export default function Quadro({ colunas, usuarios, hoje }: {
+export default function Quadro({ colunas, usuarios, hoje, emailLogado }: {
   colunas: Coluna[]; usuarios: { id: string; nome: string }[]; hoje: string;
+  /** e-mail de quem está logado: a conta do Google Agenda que recebe o lembrete */
+  emailLogado: string;
 }) {
   const router = useRouter();
   const [movidos, setMovidos] = useState<Record<string, Etapa>>({});
@@ -98,6 +101,9 @@ export default function Quadro({ colunas, usuarios, hoje }: {
                 {cartoes.map((c) => {
                   const atrasado = c.retornar_em ? diasEntre(hoje, c.retornar_em) <= 0 : false;
                   const resp = nomeDe(c.responsavel_id);
+                  // em "Chamar futuro" a data aparece no campo do rodapé; o selo fica só para o dia que chegou
+                  const futuro = col.etapa === "chamar_futuro";
+                  const seloRetorno = !!c.retornar_em && (!futuro || atrasado);
                   return (
                     <article key={c.id} draggable
                       onDragStart={(e) => { e.dataTransfer.setData("text/plain", c.id); setArrastando(c.id); }}
@@ -122,9 +128,9 @@ export default function Quadro({ colunas, usuarios, hoje }: {
                       {c.ultima_realizacao_em && (
                         <div className="mt-1 text-xs text-teal-800">fez em {dataBR(c.ultima_realizacao_em)}{c.vence_em && c.procedimento.toUpperCase().includes("AH") ? ` · renovar em ${dataBR(c.vence_em)}` : ""}</div>
                       )}
-                      {(c.retornar_em || c.revisar || c.lado_pendente || renovacao(c)) && (
+                      {(seloRetorno || c.revisar || c.lado_pendente || renovacao(c)) && (
                         <div className="mt-2 flex flex-wrap gap-1">
-                          {c.retornar_em && (
+                          {seloRetorno && c.retornar_em && (
                             <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${atrasado ? "bg-red-50 text-red-700" : "bg-zinc-100 text-zinc-700"}`}>
                               ligar {diasEntre(hoje, c.retornar_em) === 0 ? "hoje" : `em ${dataBR(c.retornar_em).slice(0, 5)}`}
                             </span>
@@ -133,6 +139,10 @@ export default function Quadro({ colunas, usuarios, hoje }: {
                           {renovacao(c) && <span className="rounded bg-teal-50 px-1.5 py-0.5 text-[11px] font-medium text-teal-800">renovação</span>}
                           {c.lado_pendente && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">falta o outro lado</span>}
                         </div>
+                      )}
+                      {futuro && (
+                        <ChamarFuturo terapiaId={c.id} paciente={c.pacientes?.nome ?? "paciente"}
+                          telefone={c.pacientes?.telefone ?? null} retornarEm={c.retornar_em} hoje={hoje} conta={emailLogado} />
                       )}
                     </article>
                   );

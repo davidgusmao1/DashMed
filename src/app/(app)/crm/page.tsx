@@ -121,7 +121,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ [k
             <Link href={link({ resp: meus ? "" : "meus" })} className={chip(meus)}>Só os meus</Link>
             {busca && <Link href={link({ q: "" })} className="text-xs text-zinc-500 underline">limpar busca</Link>}
           </div>
-          <Quadro colunas={colunas} usuarios={(usuarios ?? []) as { id: string; nome: string }[]} hoje={hoje} />
+          <Quadro colunas={colunas} usuarios={(usuarios ?? []) as { id: string; nome: string }[]} hoje={hoje} emailLogado={eu.email} />
         </>
       )}
     </div>
