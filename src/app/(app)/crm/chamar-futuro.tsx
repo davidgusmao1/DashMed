@@ -5,7 +5,7 @@
 // acrescentar no meu calendário Google ... ele vai acrescentar no calendário
 // de quem está logado"). A data é o retornar_em da terapia; o botão abre o
 // Google Agenda de quem está logado com o lembrete daquele dia preenchido.
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useEffect, useState, useTransition } from "react";
 import { CalendarPlus } from "lucide-react";
 import { linkGoogleAgenda } from "@/lib/google-agenda";
@@ -17,7 +17,7 @@ const TETO = "2100-12-31";
 export default function ChamarFuturo({ terapiaId, paciente, telefone, retornarEm, hoje, conta }: {
   terapiaId: string; paciente: string; telefone: string | null; retornarEm: string | null; hoje: string; conta: string;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [dia, setDia] = useState(retornarEm ?? "");
   // a última data que o banco confirmou: o botão do calendário só usa esta
   const [salvo, setSalvo] = useState(retornarEm ?? "");
@@ -44,7 +44,7 @@ export default function ChamarFuturo({ terapiaId, paciente, telefone, retornarEm
     if (novo && (novo < hoje || novo > TETO)) return;
     iniciar(async () => {
       const r = await definirRetorno(terapiaId, novo);
-      if (r.ok) { setSalvo(novo); router.refresh(); } else setErro(r.texto);
+      if (r.ok) { setSalvo(novo); recarregar(); } else setErro(r.texto);
     });
   }
 

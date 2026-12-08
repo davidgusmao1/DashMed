@@ -3,8 +3,8 @@
 // Quadro Kanban do resgate: uma coluna por etapa, um cartão por terapia
 // (paciente + procedimento indicado). No computador arrasta-se o cartão; no
 // celular, move-se pelo "Mover para" do registro da ligação.
+import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Phone, PhoneOff, X } from "lucide-react";
 import { ETAPAS, ROTULO_ETAPA, ROTULO_RESULTADO, type Etapa } from "@/lib/crm";
@@ -51,7 +51,7 @@ export default function Quadro({ colunas, usuarios, hoje, emailLogado }: {
   /** e-mail de quem está logado: a conta do Google Agenda que recebe o lembrete */
   emailLogado: string;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [movidos, setMovidos] = useState<Record<string, Etapa>>({});
   const [aberto, setAberto] = useState<Cartao | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -76,7 +76,7 @@ export default function Quadro({ colunas, usuarios, hoje, emailLogado }: {
       if (!r.ok) {
         setMovidos((m) => ({ ...m, [id]: antes }));
         setAviso(r.texto);
-      } else router.refresh();
+      } else recarregar();
     });
   }
 

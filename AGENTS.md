@@ -13,6 +13,13 @@ Esta versão tem mudanças grandes, de API e de convenção: `middleware.ts` vir
 5. **O vigia guarda a invariante que não cabe no banco.** Invariante nova = check novo no vigia.
 6. **Dado de negócio só tem soft delete** (`deleted_at` + filtro). Usuário sai por ban no Auth, nunca por `deleteUser`. Segredo se apaga de verdade.
 
+## Telas montadas no navegador (desde 08/12/26)
+A área logada segue o desenho do painel do RSI (Jorge, 08/12/26: "ajusta o dashmed para ser igual ao restaurantsi"): a página é estática, o link a traz antes do clique e ela abre na hora; os dados vêm depois, direto do banco, pela RLS de quem está logado.
+- Tela nova em `src/app/(app)`: `"use client"`. Quem está logado e o cliente em foco vêm de `useSessao()` (`src/lib/sessao.tsx`, lido uma vez por sessão); os dados da tela, de `useDados(carregar, chave)` (`src/lib/dados.tsx`), com o `supabase` de `src/lib/supabase/client.ts`. Enquanto carrega, `<Carregando />` (`src/app/(app)/loading.tsx`).
+- Não use `usuarioAtual()`/`clientesDe()`/`supabaseServidor()` em página nem em componente de tela: eles levam a tela de volta para o servidor e cada clique volta a esperar o banco. Eles continuam valendo nas server actions e nas rotas.
+- Depois de gravar (server action ou edge function), chame `recarregar()` de `useRecarregar()`: ele substitui o `router.refresh()`, que não busca de novo os dados de uma tela montada no navegador.
+- Filtro na URL: `useSearchParams()` com a página embrulhada em `<Suspense>` (exigência do Next numa página estática); id da rota: `useParams()`.
+
 ## Multi-cliente e segurança
 - Toda tabela de dado de cliente: `cliente_id` + RLS `vejo_cliente(cliente_id)` + `revoke all ... from anon`.
 - Função `security definer` nova: `revoke execute ... from public, anon` + `grant ... to authenticated`.

@@ -3,8 +3,8 @@
 // Passo 3: vídeo com o avatar do próprio médico na HeyGen (David, 10/11/26:
 // "o vídeo deve seguir a imagem, ou seja eu"). Gerar custa dinheiro: a tela
 // mostra a estimativa e só envia com a confirmação dele (regra 4).
+import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Download, ExternalLink, LoaderCircle, Play, RefreshCw, Video as IconeVideo } from "lucide-react";
 import {
@@ -22,7 +22,7 @@ const ROTULO: Record<Video["estado"], string> = {
 type Links = { video_url: string; legendado_url: string | null; legenda_url: string | null; miniatura_url: string | null; pagina_url: string | null };
 
 function LinhaVideo({ v }: { v: Video }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [links, setLinks] = useState<Links | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -34,7 +34,7 @@ function LinhaVideo({ v }: { v: Video }) {
     setOcupado(null);
     if (!r.ok) return setAviso(r.erro);
     if (acao === "link") setLinks(r.dados);
-    router.refresh();
+    recarregar();
   }
 
   return (
@@ -78,7 +78,7 @@ export default function PassoVideo({ roteiro, blocos, heygen, videos }: {
   heygen: Integracao | null;
   videos: Video[];
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [formato, setFormato] = useState<"16:9" | "9:16">("16:9");
   const [confirmando, setConfirmando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
@@ -96,10 +96,10 @@ export default function PassoVideo({ roteiro, blocos, heygen, videos }: {
     if (!emAndamento.length) return;
     const t = setInterval(async () => {
       for (const v of emAndamento) await chamarFuncao("conteudos-video", { acao: "atualizar", video_id: v.id });
-      router.refresh();
+      recarregar();
     }, 60_000);
     return () => clearInterval(t);
-  }, [emAndamento.map((v) => v.id).join(","), router]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [emAndamento.map((v) => v.id).join(","), recarregar]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function gerar() {
     if (!roteiro) return;
@@ -109,7 +109,7 @@ export default function PassoVideo({ roteiro, blocos, heygen, videos }: {
     setOcupado(false);
     setConfirmando(false);
     setAviso(r.ok ? { ok: true, texto: r.dados.mensagem } : { ok: false, texto: r.erro });
-    router.refresh();
+    recarregar();
   }
 
   let bloqueio: React.ReactNode = null;

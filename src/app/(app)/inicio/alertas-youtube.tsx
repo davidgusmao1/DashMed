@@ -1,14 +1,17 @@
+"use client";
+
 import Link from "next/link";
 import { CalendarClock, MessageCircleReply, Siren, Target, TriangleAlert } from "lucide-react";
-import { supabaseServidor } from "@/lib/supabase/server";
+import { useDados } from "@/lib/dados";
+import { supabase } from "@/lib/supabase/client";
 
 // Alertas do YouTube Seller no Início (David, 14/11/26, seguindo as
 // recomendações): o que está esperando o médico, sem precisar abrir a aba.
-// Cada número vem do banco na hora (regra 3) e leva direto para onde resolve.
+// Cada número vem do banco na hora (regra 3) e leva direto para onde resolve. Lido no navegador desde 08/12/26
+// (lib/dados.tsx): o Início abre na hora e os alertas chegam depois.
 const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 
-export default async function AlertasYoutube({ clienteId }: { clienteId: string }) {
-  const supabase = await supabaseServidor();
+async function carregar(clienteId: string) {
   const { data: integ } = await supabase.from("integracoes").select("provedor").eq("cliente_id", clienteId).eq("provedor", "youtube").maybeSingle();
   if (!integ) return null;
 
@@ -23,6 +26,13 @@ export default async function AlertasYoutube({ clienteId }: { clienteId: string 
       .lte("proximo_passo_em", hojeSP()).not("etapa", "in", "(perdido,tratamento)"),
     supabase.from("yt_varreduras").select("estado, msg").eq("cliente_id", clienteId).maybeSingle(),
   ]);
+  return { urgentes, altaChance, conversas, problemas, atrasados, varredura };
+}
+
+export default function AlertasYoutube({ clienteId }: { clienteId: string }) {
+  const { dados } = useDados(() => carregar(clienteId), [clienteId]);
+  if (!dados) return null;
+  const { urgentes, altaChance, conversas, problemas, atrasados, varredura } = dados;
   const erroLeitura = [urgentes, altaChance, conversas, problemas, atrasados].find((r) => r.error)?.error;
 
   const itens = [

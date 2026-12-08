@@ -3,7 +3,7 @@
 // Registrar uma ligação: o resultado sugere a etapa (a secretária pode trocar),
 // e dá para marcar o dia de ligar de novo. Tudo numa transação só
 // (registrar_contato), e a resposta — inclusive a recusa — aparece aqui.
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState, useTransition } from "react";
 import { ETAPAS, RESULTADOS } from "@/lib/crm";
 import { atribuir, registrarContato, type Retorno } from "./acoes";
@@ -11,7 +11,7 @@ import { atribuir, registrarContato, type Retorno } from "./acoes";
 export function RegistrarLigacao({ terapiaId, etapaAtual, retornarEm, aoRegistrar }: {
   terapiaId: string; etapaAtual: string; retornarEm: string | null; aoRegistrar?: () => void;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [resultado, setResultado] = useState("");
   const [etapa, setEtapa] = useState(etapaAtual);
   const [msg, setMsg] = useState<Retorno | null>(null);
@@ -31,7 +31,7 @@ export function RegistrarLigacao({ terapiaId, etapaAtual, retornarEm, aoRegistra
       if (r.ok) {
         setResultado("");
         (e.target as HTMLFormElement).reset();
-        router.refresh();
+        recarregar();
         aoRegistrar?.();
       }
     });
@@ -77,7 +77,7 @@ export function RegistrarLigacao({ terapiaId, etapaAtual, retornarEm, aoRegistra
 export function EscolherResponsavel({ terapiaId, responsavelId, usuarios }: {
   terapiaId: string; responsavelId: string | null; usuarios: { id: string; nome: string }[];
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [valor, setValor] = useState(responsavelId ?? "");
   const [msg, setMsg] = useState<Retorno | null>(null);
   const [salvando, iniciar] = useTransition();
@@ -92,7 +92,7 @@ export function EscolherResponsavel({ terapiaId, responsavelId, usuarios }: {
           iniciar(async () => {
             const r = await atribuir(terapiaId, novo);
             setMsg(r.ok ? null : r);
-            if (!r.ok) setValor(antes); else router.refresh();
+            if (!r.ok) setValor(antes); else recarregar();
           });
         }}>
         <option value="">Ninguém</option>

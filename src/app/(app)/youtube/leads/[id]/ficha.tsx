@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState, useTransition } from "react";
 import { ETAPAS, type Lead, LOCAIS } from "@/lib/youtube";
 import { buscarPacientes, type Marco, marcarLead, moverLead, registrarEvento, salvarLead } from "../../acoes";
@@ -19,7 +19,7 @@ export default function Ficha({ lead, usuarios, paciente }: {
   usuarios: { id: string; nome: string }[];
   paciente: { id: string; nome: string } | null;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [pendente, iniciar] = useTransition();
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
   const [etapa, setEtapa] = useState(lead.etapa);
@@ -50,7 +50,7 @@ export default function Ficha({ lead, usuarios, paciente }: {
             setEtapa(nova);
             iniciar(async () => {
               const r = await moverLead(lead.id, nova);
-              if (!r.ok) { setEtapa(antes); setAviso({ ok: false, texto: r.msg }); } else router.refresh();
+              if (!r.ok) { setEtapa(antes); setAviso({ ok: false, texto: r.msg }); } else recarregar();
             });
           }}>
             {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}
@@ -115,7 +115,7 @@ export default function Ficha({ lead, usuarios, paciente }: {
         <button className="botao" disabled={pendente} onClick={() => iniciar(async () => {
           const r = await salvarLead(lead.id, campos);
           setAviso({ ok: r.ok, texto: r.msg });
-          if (r.ok) router.refresh();
+          if (r.ok) recarregar();
         })}>{pendente ? "Salvando…" : "Salvar ficha"}</button>
         {aviso && <p className={`rounded-lg px-3 py-2 text-sm ${aviso.ok ? "bg-teal-50 text-teal-900" : "bg-zinc-100 text-zinc-900"}`}>{aviso.texto}</p>}
       </section>
@@ -130,7 +130,7 @@ export default function Ficha({ lead, usuarios, paciente }: {
             <button key={id} type="button" className="botao-claro" disabled={pendente} onClick={() => iniciar(async () => {
               const r = await marcarLead(lead.id, id, evTexto);
               setAviso({ ok: r.ok, texto: r.msg });
-              if (r.ok) { if (r.etapa) setEtapa(r.etapa as Lead["etapa"]); setEvTexto(""); router.refresh(); }
+              if (r.ok) { if (r.etapa) setEtapa(r.etapa as Lead["etapa"]); setEvTexto(""); recarregar(); }
             })}>{rot}</button>
           ))}
         </div>
@@ -149,7 +149,7 @@ export default function Ficha({ lead, usuarios, paciente }: {
         <button className="botao-claro" disabled={pendente || !evTexto.trim()} onClick={() => iniciar(async () => {
           const r = await registrarEvento(lead.id, evTipo, evTexto);
           setAviso({ ok: r.ok, texto: r.msg });
-          if (r.ok) { setEvTexto(""); router.refresh(); }
+          if (r.ok) { setEvTexto(""); recarregar(); }
         })}>Registrar</button>
       </section>
     </div>

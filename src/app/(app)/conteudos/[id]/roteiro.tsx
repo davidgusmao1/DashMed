@@ -3,6 +3,7 @@
 // Passo 2: roteiro de ~15 minutos, em blocos. A IA escreve um bloco por vez
 // (cada um com o seu relógio); o médico edita ou pede para reescrever. Bloco
 // editado não é trocado sem ele confirmar (regra 4).
+import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -27,7 +28,7 @@ function BotaoCopiar({ texto, rotulo }: { texto: string; rotulo: string }) {
 }
 
 function BlocoView({ bloco, minutosPlano, podeReescrever }: { bloco: Bloco; minutosPlano: number | null; podeReescrever: boolean }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [modo, setModo] = useState<"ver" | "editar" | "reescrever">("ver");
   const [titulo, setTitulo] = useState(bloco.titulo);
   const [fala, setFala] = useState(bloco.fala);
@@ -45,7 +46,7 @@ function BlocoView({ bloco, minutosPlano, podeReescrever }: { bloco: Bloco; minu
     if (!r?.ok) return setAviso(r?.msg ?? "Não salvou.");
     setAviso(null);
     setModo("ver");
-    router.refresh();
+    recarregar();
   }
 
   async function reescrever() {
@@ -56,7 +57,7 @@ function BlocoView({ bloco, minutosPlano, podeReescrever }: { bloco: Bloco; minu
     if (!r.ok) return setAviso(r.erro);
     setInstrucao("");
     setModo("ver");
-    router.refresh();
+    recarregar();
   }
 
   return (
@@ -172,6 +173,7 @@ export default function PassoRoteiro({ conteudoId, assunto, roteiros, roteiro, b
   duracaoReal: number | null;
 }) {
   const router = useRouter();
+  const recarregar = useRecarregar();
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const marcadas = referencias.filter((r) => r.selecionada).length;
@@ -190,7 +192,7 @@ export default function PassoRoteiro({ conteudoId, assunto, roteiros, roteiro, b
     setOcupado(false);
     if (!r.ok) return setAviso(r.erro);
     if (r.dados.roteiro_id) router.push(`/conteudos/${conteudoId}?v=${r.dados.roteiro_id}`);
-    router.refresh();
+    recarregar();
   }
 
   const textoRoteiro = roteiro

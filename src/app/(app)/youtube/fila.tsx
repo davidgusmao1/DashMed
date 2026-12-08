@@ -7,8 +7,8 @@
 // verde ... na hora de publicar, selecionar e mandar publicar tudo junto"): a
 // resposta revisada (editada e salva, marcada, ou mandada pronta da busca) fica
 // com a barra; "Selecionar as revisadas" junta todas para o lote.
+import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Circle, ExternalLink, GraduationCap, ListChecks, LoaderCircle, Send, Siren, Sparkles } from "lucide-react";
 import { dataHora } from "@/lib/conteudo";
@@ -33,7 +33,7 @@ type PropsCartao = {
 };
 
 function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfirmar, selecionado, travado, aoSelecionar, aoMudarTexto }: PropsCartao) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [texto, setTexto] = useState(c.rascunho ?? "");
   const [editado, setEditado] = useState(false);
   const [modo, setModo] = useState<"ver" | "confirmar" | "refazer">("ver");
@@ -59,7 +59,7 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
     });
     setOcupado(null);
     setAviso(r.ok ? { ok: true, texto: "Treinamento salvo e resposta refeita com ele." } : { ok: false, texto: `Treinamento salvo, mas a resposta não foi refeita: ${r.erro}` });
-    router.refresh();
+    recarregar();
   }
 
   async function publicar() {
@@ -72,7 +72,7 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
     // publicou diferente do que a IA sugeriu: vira material para ela aprender
     const aprende = r.ok && editouDeVerdade(c.sugestao_ia, texto);
     setAviso(r.ok ? { ok: true, texto: aprende ? `${r.dados.mensagem} Você editou o texto: ele entra em "Aprender com minhas edições", no topo da página.` : r.dados.mensagem } : { ok: false, texto: r.erro });
-    router.refresh();
+    recarregar();
   }
 
   async function refazer() {
@@ -85,7 +85,7 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
     if (!r.ok) return setAviso({ ok: false, texto: r.erro });
     setModo("ver");
     setInstrucao("");
-    router.refresh();
+    recarregar();
   }
 
   /** salvar o texto ajustado já marca como revisada (barra verde). O
@@ -98,7 +98,7 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
     if (automatico) setSalvandoSozinho(false); else setOcupado(null);
     if (!r.ok && automatico && publicando.current) return;
     setAviso(r.ok ? null : { ok: false, texto: r.msg });
-    if (r.ok) { setEditado(false); router.refresh(); }
+    if (r.ok) { setEditado(false); recarregar(); }
   }
 
   async function alternarRevisada() {
@@ -108,7 +108,7 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
     const r = await marcarRevisada(c.id, !c.revisada_em);
     setOcupado(null);
     setAviso(r.ok ? null : { ok: false, texto: r.msg });
-    if (r.ok) router.refresh();
+    if (r.ok) recarregar();
   }
 
   async function ignorar() {
@@ -116,7 +116,7 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
     const r = await ignorarResposta(c.id);
     setOcupado(null);
     if (!r.ok) setAviso({ ok: false, texto: r.msg });
-    router.refresh();
+    recarregar();
   }
 
   const jaEditado = c.rascunho_editado || editado;
@@ -249,7 +249,7 @@ export default function Fila({ comentarios, codigos, canal, clienteId, conversas
   comentarios: Comentario[]; codigos: Record<string, string>; canal: string; clienteId: string; conversas: Record<string, Conversa>;
   titulosVideos?: Record<string, string>; filtrada?: boolean;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const textos = useRef<Record<string, string>>({});
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [semConfirmar, setSemConfirmar] = useState(false);
@@ -295,7 +295,7 @@ export default function Fila({ comentarios, codigos, canal, clienteId, conversas
     }
     setLote({ ...estado, falhas: [...estado.falhas], andando: false });
     setMarcados(new Set());
-    router.refresh();
+    recarregar();
   }
 
   if (!comentarios.length) {

@@ -1,8 +1,14 @@
+"use client";
+
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useParams } from "next/navigation";
+import { Suspense } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
 import { dataHora } from "@/lib/conteudo";
+import { useDados } from "@/lib/dados";
+import { useSessao } from "@/lib/sessao";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../../../loading";
 import { LINK_VIDEO, type Lead, ROTULO_CATEGORIA, TIPOS_EVENTO } from "@/lib/youtube";
 import Anonimizar from "./anonimizar";
 import Ficha from "./ficha";
@@ -12,16 +18,12 @@ import Porcentagens from "../../porcentagens";
 // e o acompanhamento até virar paciente (David, 12/11/26: "montando um
 // acompanhamento de um CRM para acompanhar o que está sendo falado com cada um
 // desses potenciais leads").
-export default async function FichaLead({ params }: { params: Promise<{ id: string }> }) {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const supabase = await supabaseServidor();
+// Montada no navegador desde 08/12/26 (lib/sessao.tsx, lib/dados.tsx).
+async function carregar(id: string) {
   const { data: l } = await supabase.from("leads")
     .select("id, cliente_id, nome, foto_url, codigo, etapa, etapa_em, probabilidade, procedimentos, local_interesse, telefone, notas, proximo_passo_em, responsavel_id, paciente_id, autor_canal_id, criado_em, atualizado_em, anonimizado_em")
     .eq("id", id).is("deleted_at", null).maybeSingle();
-  if (!l) notFound();
+  if (!l) return null;
   const lead = l as Lead & { cliente_id: string };
 
   const [{ data: comentarios }, { data: eventos }, { data: usuarios }, { data: paciente }] = await Promise.all([
@@ -31,6 +33,17 @@ export default async function FichaLead({ params }: { params: Promise<{ id: stri
     supabase.from("usuarios").select("id, nome").eq("ativo", true).is("deleted_at", null).order("nome"),
     lead.paciente_id ? supabase.from("pacientes").select("id, nome").eq("id", lead.paciente_id).maybeSingle() : Promise.resolve({ data: null }),
   ]);
+  return { lead, comentarios, eventos, usuarios, paciente };
+}
+
+function Tela() {
+  const { eu } = useSessao();
+  const { id } = useParams<{ id: string }>();
+  const valido = /^[0-9a-f-]{36}$/i.test(id);
+  const { dados } = useDados(async () => (valido ? await carregar(id) : null), [id]);
+  if (!valido || dados === null) return <p className="text-sm text-zinc-500">Lead não encontrado.</p>;
+  if (!dados) return <Carregando />;
+  const { lead, comentarios, eventos, usuarios, paciente } = dados;
   const nomes = new Map((usuarios ?? []).map((u) => [u.id as string, u.nome as string]));
   const podeAnonimizar = eu.plataforma || (eu.papel === "admin" && eu.cliente_id === lead.cliente_id);
 
@@ -122,4 +135,9 @@ export default async function FichaLead({ params }: { params: Promise<{ id: stri
       </div>
     </div>
   );
+}
+
+// useParams numa página estática pede o Suspense
+export default function FichaLead() {
+  return <Suspense fallback={<Carregando />}><Tela /></Suspense>;
 }

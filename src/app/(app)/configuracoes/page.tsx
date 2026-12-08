@@ -1,5 +1,12 @@
-import { clientesDe, supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import type { Integracao, Perfil } from "@/lib/conteudo";
+import { useDados } from "@/lib/dados";
+import { useSessao } from "@/lib/sessao";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../loading";
 import type { SellerConfig } from "@/lib/youtube";
 import Chaves from "./chaves";
 import PerfilForm from "./perfil-form";
@@ -10,25 +17,32 @@ import YoutubeConexao from "./youtube-conexao";
 // Configurações do cliente em foco: perfil para os roteiros e chaves de API
 // (David, 10/11/26: "já nas configurações do sistema faça um local onde eu
 // posso colocar as APIs/tokens necessárias").
-export default async function Configuracoes({ searchParams }: { searchParams: Promise<{ youtube?: string; msg?: string }> }) {
-  // volta do Google ao conectar o canal (edge youtube-oauth)
-  const { youtube: volta, msg } = await searchParams;
-  const retornoYoutube = volta === "ok" ? { ok: true, texto: "Canal do YouTube conectado." }
-    : volta === "erro" ? { ok: false, texto: msg || "A conexão com o YouTube não deu certo." } : null;
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { emFoco } = await clientesDe(eu);
-  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
-  const supabase = await supabaseServidor();
+async function carregar(clienteId: string) {
   const [{ data: integracoes }, { data: perfil }, { data: seller }, { data: treinos }, { data: usuarios }] = await Promise.all([
-    supabase.from("integracoes").select("provedor, final, parametros, teste_ok, teste_msg, testada_em, atualizado_em").eq("cliente_id", emFoco.id),
-    supabase.from("perfis_conteudo").select("nome_exibicao, especialidade, crm, rqe, publico, tom, chamada_final").eq("cliente_id", emFoco.id).maybeSingle(),
+    supabase.from("integracoes").select("provedor, final, parametros, teste_ok, teste_msg, testada_em, atualizado_em").eq("cliente_id", clienteId),
+    supabase.from("perfis_conteudo").select("nome_exibicao, especialidade, crm, rqe, publico, tom, chamada_final").eq("cliente_id", clienteId).maybeSingle(),
     supabase.from("seller_config").select("automatico, procedimentos, telemedicina, porto_alegre, sao_paulo, telefone_estimativa, instrucoes, prob_minima, limite_diario")
-      .eq("cliente_id", emFoco.id).maybeSingle(),
+      .eq("cliente_id", clienteId).maybeSingle(),
     supabase.from("seller_treinos").select("id, texto, origem, ativo, criado_em, criado_por, comentario_id")
-      .eq("cliente_id", emFoco.id).order("criado_em", { ascending: false }).limit(200),
+      .eq("cliente_id", clienteId).order("criado_em", { ascending: false }).limit(200),
     supabase.from("usuarios").select("id, nome"),
   ]);
+  return { integracoes, perfil, seller, treinos, usuarios };
+}
+
+// Montada no navegador desde 08/12/26 (lib/sessao.tsx, lib/dados.tsx): a tela abre na hora e os dados chegam depois.
+function Tela() {
+  // volta do Google ao conectar o canal (edge youtube-oauth)
+  const busca = useSearchParams();
+  const volta = busca.get("youtube");
+  const msg = busca.get("msg");
+  const retornoYoutube = volta === "ok" ? { ok: true, texto: "Canal do YouTube conectado." }
+    : volta === "erro" ? { ok: false, texto: msg || "A conexão com o YouTube não deu certo." } : null;
+  const { eu, emFoco } = useSessao();
+  const { dados } = useDados(async () => (emFoco ? await carregar(emFoco.id) : null), [emFoco?.id]);
+  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
+  if (!dados) return <Carregando />;
+  const { integracoes, perfil, seller, treinos, usuarios } = dados;
   const lista = (integracoes ?? []) as Integracao[];
   const nomes = new Map((usuarios ?? []).map((u) => [u.id as string, u.nome as string]));
   const listaTreinos: Treino[] = (treinos ?? []).map((t) => ({
@@ -94,4 +108,9 @@ export default async function Configuracoes({ searchParams }: { searchParams: Pr
       </section>
     </div>
   );
+}
+
+// useSearchParams numa página estática pede o Suspense
+export default function Configuracoes() {
+  return <Suspense fallback={<Carregando />}><Tela /></Suspense>;
 }

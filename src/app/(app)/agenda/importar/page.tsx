@@ -1,22 +1,29 @@
+"use client";
+
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { clientesDe, supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
 import { instanteBR } from "@/lib/datas";
+import { useDados } from "@/lib/dados";
+import { useSessao } from "@/lib/sessao";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../../loading";
 import Importador from "./importador";
 
 // Importar a planilha de indicações para a Agenda (David, 10/11/26: "esse é um
 // exemplo" — indicacoes-protese-ah-hidrogel-ago-out-2026.xlsx). Embaixo, o
 // histórico das importações do cliente, com o que entrou e o que deu erro.
-export default async function Importar() {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { emFoco } = await clientesDe(eu);
+// Montada no navegador desde 08/12/26 (lib/sessao.tsx, lib/dados.tsx): a tela abre na hora e o histórico chega depois.
+export default function Importar() {
+  const { emFoco } = useSessao();
+  const { dados } = useDados(async () => {
+    if (!emFoco) return null;
+    return await supabase.from("importacoes")
+      .select("id, arquivo, tipo, resumo, linhas, pacientes_novos, terapias_novas, indicacoes_novas, ja_existiam, com_erro, erros, feita_em, concluida_em")
+      .eq("cliente_id", emFoco.id).order("feita_em", { ascending: false }).limit(20);
+  }, [emFoco?.id]);
   if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
-
-  const supabase = await supabaseServidor();
-  const { data: importacoes, error } = await supabase.from("importacoes")
-    .select("id, arquivo, tipo, resumo, linhas, pacientes_novos, terapias_novas, indicacoes_novas, ja_existiam, com_erro, erros, feita_em, concluida_em")
-    .eq("cliente_id", emFoco.id).order("feita_em", { ascending: false }).limit(20);
+  if (!dados) return <Carregando />;
+  const { data: importacoes, error } = dados;
 
   return (
     <div className="max-w-3xl space-y-5">

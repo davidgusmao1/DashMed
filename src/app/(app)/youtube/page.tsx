@@ -1,5 +1,12 @@
+"use client";
+
 import Link from "next/link";
-import { clientesDe, supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { useDados } from "@/lib/dados";
+import { useSessao } from "@/lib/sessao";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../loading";
 import { lerFiltroDaUrl, lerResumoYoutube, POR_PAGINA, usaPorcentagens } from "@/lib/busca-youtube";
 import { type Comentario, LINK_VIDEO, ORDENS_FILA, type Resumo, ROTULO_ETAPA, type Varredura } from "@/lib/youtube";
 import AprenderEdicoes from "./aprender";
@@ -32,7 +39,7 @@ const ABAS = [
 const CAMPOS_RESPONDER = "thread_id, pode_responder, rascunho, rascunho_editado, sugestao_ia, resposta_msg, video_sugerido, publicada_em, revisada_em";
 
 /** O título do vídeo do canal que a IA indicou em cada resposta (0017). */
-async function titulosIndicados(supabase: Awaited<ReturnType<typeof supabaseServidor>>, clienteId: string, itens: { video_sugerido?: string | null }[]) {
+async function titulosIndicados(clienteId: string, itens: { video_sugerido?: string | null }[]) {
   const ids = [...new Set(itens.map((i) => i.video_sugerido).filter(Boolean))] as string[];
   if (!ids.length) return {};
   const { data } = await supabase.from("yt_videos").select("video_id, titulo").eq("cliente_id", clienteId).in("video_id", ids);
@@ -41,14 +48,10 @@ async function titulosIndicados(supabase: Awaited<ReturnType<typeof supabaseServ
 
 type Parametros = { aba?: string; f?: string; proc?: string; video?: string; ordem?: string; q?: string; b?: string; o?: string; p?: string; yt?: string };
 
-export default async function YoutubeSeller({ searchParams }: { searchParams: Promise<Parametros> }) {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { emFoco } = await clientesDe(eu);
-  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
-  const { aba: abaPedida, f, proc, video, ordem, q: frase, b, o: obs, p: paginaPedida, yt } = await searchParams;
-  const aba = ABAS.some((a) => a.id === abaPedida) ? abaPedida! : "fila";
-  const supabase = await supabaseServidor();
+// Montada no navegador desde 08/12/26 (lib/sessao.tsx, lib/dados.tsx): a tela abre na hora e a aba chega depois. A
+// busca de cada aba monta o conteúdo dela aqui (os mesmos componentes de antes); a tela só o mostra.
+async function carregar(emFoco: { id: string }, aba: string, params: Parametros) {
+  const { f, proc, video, ordem, q: frase, b, o: obs, p: paginaPedida, yt } = params;
 
   const [{ data: integ }, { data: varredura }, { data: resumo }] = await Promise.all([
     supabase.from("integracoes").select("provedor, parametros").eq("cliente_id", emFoco.id).in("provedor", ["anthropic", "google", "youtube"]),
@@ -206,7 +209,7 @@ export default async function YoutubeSeller({ searchParams }: { searchParams: Pr
         : <ResultadosBusca clienteId={emFoco.id} yt={lerResumoYoutube(yt)} q={frase ?? null} obs={obs ?? null} filtro={filtro} total={res.total} itens={res.itens} pagina={pagina}
             titulos={Object.fromEntries((vids ?? []).map((v) => [v.video_id, v.titulo as string]))} faltamPorcentagens={faltam.count ?? 0}
             videoSemComentario={videoSemComentario}
-            acoes={{ canal: canal?.canal_titulo ?? "seu canal", clienteId: emFoco.id, titulosVideos: await titulosIndicados(supabase, emFoco.id, res.itens) }} />;
+            acoes={{ canal: canal?.canal_titulo ?? "seu canal", clienteId: emFoco.id, titulosVideos: await titulosIndicados(emFoco.id, res.itens) }} />;
     }
   } else {
     const { data } = await supabase.from("yt_comentarios")
@@ -219,8 +222,23 @@ export default async function YoutubeSeller({ searchParams }: { searchParams: Pr
     const codigoDe = new Map((codigos ?? []).map((l) => [l.id as string, l.codigo as string]));
     const itens = lidos.map((c) => ({ ...c, codigo: c.lead_id ? codigoDe.get(c.lead_id) ?? null : null }));
     conteudo = <ListaComentarios itens={itens} vazio="Nenhum comentário lido ainda."
-      acoes={{ canal: canal?.canal_titulo ?? "seu canal", clienteId: emFoco.id, titulosVideos: await titulosIndicados(supabase, emFoco.id, itens) }} />;
+      acoes={{ canal: canal?.canal_titulo ?? "seu canal", clienteId: emFoco.id, titulosVideos: await titulosIndicados(emFoco.id, itens) }} />;
   }
+
+  return { integ, canal, r, v, pronto, conteudo };
+}
+
+function Tela() {
+  const { eu, emFoco } = useSessao();
+  const sp = useSearchParams();
+  const params = Object.fromEntries(sp.entries()) as Parametros;
+  const aba = ABAS.some((a) => a.id === params.aba) ? params.aba! : "fila";
+  const frase = params.q;
+  const { dados } = useDados(async () => (emFoco ? await carregar(emFoco, aba, params) : null), [emFoco?.id, sp.toString()]);
+  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
+  if (!dados) return <Carregando />;
+  const { integ, canal, r, v, pronto, conteudo } = dados;
+  const tem = (p: string) => (integ ?? []).some((i) => i.provedor === p);
 
   return (
     <div className="max-w-6xl space-y-5">
@@ -290,4 +308,9 @@ export default async function YoutubeSeller({ searchParams }: { searchParams: Pr
       )}
     </div>
   );
+}
+
+// useSearchParams numa página estática pede o Suspense
+export default function YoutubeSeller() {
+  return <Suspense fallback={<Carregando />}><Tela /></Suspense>;
 }
