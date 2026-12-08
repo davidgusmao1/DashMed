@@ -27,7 +27,7 @@ export type Cliente = { id: string; nome: string };
 /**
  * Quem está logado, ou null. Conta sem linha em usuarios (ou inativa) não entra.
  *
- * UMA leitura por clique (cache do React; Jorge, 08/12/26: "a dashmed é igual", as telas demoram a abrir): o
+ * UMA leitura por clique (cache do React; Jorge, 08/12/26: as telas demoravam a abrir): o
  * layout e a página chamavam isto cada um por si, e o mesmo usuário era lido duas vezes no banco antes de a tela
  * sair. O cache vale dentro de um render; numa server action ele não guarda nada e a função roda igual.
  */

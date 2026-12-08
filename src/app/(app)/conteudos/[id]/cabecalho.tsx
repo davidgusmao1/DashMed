@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Archive, Pencil } from "lucide-react";
 import { dataHora } from "@/lib/conteudo";
+import { useRecarregar } from "@/lib/dados";
 import { arquivarConteudo, salvarOrientacoes } from "../acoes";
 
 export default function Cabecalho({ id, assunto, orientacoes, criadoEm }: { id: string; assunto: string; orientacoes: string; criadoEm: string }) {
@@ -12,6 +13,7 @@ export default function Cabecalho({ id, assunto, orientacoes, criadoEm }: { id: 
   const [msg, setMsg] = useState<string | null>(null);
   const [arquivar, setArquivar] = useState(false);
   const [pendente, iniciar] = useTransition();
+  const recarregar = useRecarregar();
 
   if (editando) {
     return (
@@ -29,7 +31,7 @@ export default function Cabecalho({ id, assunto, orientacoes, criadoEm }: { id: 
         <div className="flex gap-2">
           <button className="botao" disabled={pendente} onClick={() => iniciar(async () => {
             const r = await salvarOrientacoes(id, a, o);
-            if (r?.ok) { setEditando(false); setMsg(null); } else setMsg(r?.msg ?? "Não salvou.");
+            if (r?.ok) { setEditando(false); setMsg(null); recarregar(); } else setMsg(r?.msg ?? "Não salvou.");
           })}>{pendente ? "Salvando…" : "Salvar"}</button>
           <button className="botao-claro" onClick={() => { setEditando(false); setA(assunto); setO(orientacoes); }}>Cancelar</button>
         </div>
@@ -49,7 +51,7 @@ export default function Cabecalho({ id, assunto, orientacoes, criadoEm }: { id: 
         ) : (
           <span className="inline-flex items-center gap-2">
             Arquivar este conteúdo?
-            <button className="font-semibold text-zinc-900 underline" disabled={pendente} onClick={() => iniciar(async () => { const r = await arquivarConteudo(id); if (r && !r.ok) setMsg(r.msg); })}>Sim, arquivar</button>
+            <button className="font-semibold text-zinc-900 underline" disabled={pendente} onClick={() => iniciar(async () => { const r = await arquivarConteudo(id); if (r && !r.ok) setMsg(r.msg); else recarregar(); })}>Sim, arquivar</button>
             <button className="underline" onClick={() => setArquivar(false)}>Não</button>
           </span>
         )}

@@ -1,7 +1,6 @@
 "use client";
 
-// Área logada, montada no navegador (desenho do painel do RSI; Jorge, 08/12/26: "ajusta o dashmed para ser igual ao
-// restaurantsi"). O layout não busca nada no servidor: a sessão é lida uma vez (lib/sessao.tsx) e cada tela busca os
+// Área logada, montada no navegador (Jorge, 08/12/26: as telas têm de abrir na hora, sem esperar o servidor). O layout não busca nada no servidor: a sessão é lida uma vez (lib/sessao.tsx) e cada tela busca os
 // próprios dados (lib/dados.tsx). Assim a página é estática, o link já a traz antes do clique e ela abre na hora.
 import { RecarregarProvider } from "@/lib/dados";
 import { SessaoProvider, useSessao } from "@/lib/sessao";

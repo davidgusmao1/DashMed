@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { comRecarga, useRecarregar } from "@/lib/dados";
 import type { SellerConfig } from "@/lib/youtube";
 import { salvarSeller, type EstadoForm } from "./acoes";
 
@@ -10,7 +11,8 @@ const PADRAO_PROCEDIMENTOS = [
 ];
 
 export default function SellerForm({ config, podeEditar }: { config: SellerConfig | null; podeEditar: boolean }) {
-  const [estado, acao, salvando] = useActionState<EstadoForm, FormData>(salvarSeller, null);
+  const recarregar = useRecarregar();
+  const [estado, acao, salvando] = useActionState<EstadoForm, FormData>(comRecarga(recarregar, salvarSeller), null);
   const c = config;
   return (
     <form action={acao} className="cartao space-y-4 p-5">

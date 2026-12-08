@@ -1,6 +1,6 @@
 "use client";
 
-// Os dados de cada tela, buscados no navegador (desenho do RSI, 08/12/26). A tela abre na hora (é estática) e os
+// Os dados de cada tela, buscados no navegador (08/12/26). A tela abre na hora (é estática) e os
 // dados chegam do banco pela RLS de quem está logado.
 //
 // recarregar() substitui o router.refresh() de antes: com a tela montada no servidor, o refresh pedia a página de novo;
@@ -19,6 +19,19 @@ export function RecarregarProvider({ children }: { children: React.ReactNode }) 
 /** Busca de novo os dados de todas as telas abertas (depois de gravar algo). */
 export function useRecarregar(): () => void {
   return useContext(Ctx).recarregar;
+}
+
+/**
+ * A server action que grava e, quando ela termina, busca de novo os dados das telas abertas. O revalidatePath da action
+ * não atualiza uma tela montada no navegador; isto atualiza. Serve direto no useActionState:
+ * `useActionState(comRecarga(recarregar, salvar), null)`. Action que redireciona não recarrega (a tela nova já busca).
+ */
+export function comRecarga<A extends unknown[], R>(recarregar: () => void, acao: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+  return async (...args: A) => {
+    const r = await acao(...args);
+    recarregar();
+    return r;
+  };
 }
 
 export type Estado<T> = { dados: T | undefined; erro: string | null; carregando: boolean };

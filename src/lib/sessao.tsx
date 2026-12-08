@@ -1,7 +1,7 @@
 "use client";
 
-// A sessão de quem usa a DashMed, lida UMA vez no navegador (o desenho do painel do RSI; Jorge, 08/12/26: "ajusta o
-// dashmed para ser igual ao restaurantsi"). Antes, cada clique ia ao servidor, que lia o usuário e os clientes de novo
+// A sessão de quem usa a DashMed, lida UMA vez no navegador (Jorge, 08/12/26: as telas têm de abrir na
+// hora, sem esperar o servidor). Antes, cada clique ia ao servidor, que lia o usuário e os clientes de novo
 // antes de mandar a tela; agora o layout é estático, a tela troca na hora e os dados vêm direto do banco pela RLS de
 // quem está logado (a mesma regra de antes: o navegador só lê o que a RLS deixa).
 //
