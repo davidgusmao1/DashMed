@@ -1,7 +1,12 @@
+"use client";
+
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useParams } from "next/navigation";
+import { Suspense } from "react";
 import { ArrowLeft, Mail, Phone } from "lucide-react";
-import { supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
+import { useDados } from "@/lib/dados";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../../loading";
 import { dataBR, diasEntre, hojeSP, instanteBR, prazoTexto } from "@/lib/datas";
 import { telefoneBR } from "@/lib/telefone";
 import { ROTULO_ETAPA, ROTULO_RESULTADO } from "@/lib/crm";
@@ -39,20 +44,15 @@ function idade(nascimento: string | null, hoje: string): string {
   return `${ha - a - (hm < m || (hm === m && hd < d) ? 1 : 0)} anos`;
 }
 
-export default async function FichaDaTerapia({ params }: { params: Promise<{ id: string }> }) {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { id } = await params;
-  if (!UUID.test(id)) notFound();
-
-  const supabase = await supabaseServidor();
+// Montada no navegador desde 08/12/26 (lib/dados.tsx): a ficha abre na hora e os dados chegam depois.
+async function carregar(id: string) {
   const { data, error } = await supabase.from("terapias")
     .select(`id, cliente_id, procedimento, ultima_indicacao_em, vence_em, vence_em_manual, revisar, revisar_motivo, situacao,
              situacao_em, situacao_por, retornar_em, responsavel_id, ultima_realizacao_em, lado_pendente,
              pacientes(id, nome, telefone, telefones, email, nascimento, apolo_id)`)
     .eq("id", id).maybeSingle();
-  if (error) return <p className="text-sm">Não consegui abrir a terapia: {error.message}</p>;
-  if (!data) notFound();
+  if (error) return { erro: error.message } as const;
+  if (!data) return null;
   const t = data as unknown as Terapia;
   const pac = t.pacientes;
 
@@ -73,6 +73,18 @@ export default async function FichaDaTerapia({ params }: { params: Promise<{ id:
   const ids = [...new Set([t.situacao_por, ...(contatos.data ?? []).map((c) => c.feito_por), ...(historico.data ?? []).map((h) => h.usuario_id)]
     .filter(Boolean))] as string[];
   const { data: pessoas } = ids.length ? await supabase.from("usuarios").select("id, nome").in("id", ids) : { data: [] };
+  return { erro: null, t, indicacoes, outras, contatos, historico, equipe, realizacoes, pessoas };
+}
+
+function Tela() {
+  const { id } = useParams<{ id: string }>();
+  const valido = UUID.test(id);
+  const { dados } = useDados(async () => (valido ? await carregar(id) : null), [id]);
+  if (!valido || dados === null) return <p className="text-sm text-zinc-500">Terapia não encontrada.</p>;
+  if (!dados) return <Carregando />;
+  if (dados.erro !== null) return <p className="text-sm">Não consegui abrir a terapia: {dados.erro}</p>;
+  const { t, indicacoes, outras, contatos, historico, equipe, realizacoes, pessoas } = dados;
+  const pac = t.pacientes;
   const nomeDe = (uid: string | null) => (uid && pessoas?.find((p) => p.id === uid)?.nome) || "sistema";
 
   const hoje = hojeSP();
@@ -226,4 +238,9 @@ export default async function FichaDaTerapia({ params }: { params: Promise<{ id:
       )}
     </div>
   );
+}
+
+// useParams numa página estática pede o Suspense
+export default function FichaDaTerapia() {
+  return <Suspense fallback={<Carregando />}><Tela /></Suspense>;
 }

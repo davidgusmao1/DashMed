@@ -1,13 +1,16 @@
-import { usuarioAtual } from "@/lib/supabase/server";
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { useSessao } from "@/lib/sessao";
 import DefinirSenha from "./definir-senha";
 
 // Minha conta: quem entrou pelo link do e-mail define aqui a senha para as
 // próximas entradas (Jorge, 10/11/26: "entrei, funcionou onde coloco a senha?").
-export default async function Conta({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
+function Tela() {
+  const { eu } = useSessao();
   // veio pelo link de primeiro acesso da tela de Usuários (11/11/26)
-  const primeiro = (await searchParams).primeiro === "1";
+  const primeiro = useSearchParams().get("primeiro") === "1";
   return (
     <div className="max-w-md space-y-6">
       <div>
@@ -22,4 +25,9 @@ export default async function Conta({ searchParams }: { searchParams: Promise<{ 
       <DefinirSenha />
     </div>
   );
+}
+
+// useSearchParams numa página estática pede o Suspense
+export default function Conta() {
+  return <Suspense><Tela /></Suspense>;
 }

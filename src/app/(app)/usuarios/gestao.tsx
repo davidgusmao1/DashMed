@@ -3,7 +3,7 @@
 // Criar conta, gerar o link de primeiro acesso, mudar o papel, desativar e
 // reativar. Tudo pela edge function `usuarios`, que confere quem pediu; aqui só
 // se mostra o resultado — inclusive a recusa, com o motivo.
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState, useTransition } from "react";
 import { Check, Copy, KeyRound, MessageCircle, UserPlus } from "lucide-react";
 import { chamarFuncao } from "@/lib/funcoes";
@@ -43,7 +43,7 @@ function CaixaDoLink({ nome, link, fechar }: { nome: string; link: Link; fechar:
 export default function Gestao({ clienteId, contas, euId, euPlataforma }: {
   clienteId: string; contas: Conta[]; euId: string; euPlataforma: boolean;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [aviso, setAviso] = useState<Aviso>(null);
   const [link, setLink] = useState<{ nome: string; link: Link } | null>(null);
   const [confirmando, setConfirmando] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export default function Gestao({ clienteId, contas, euId, euPlataforma }: {
       if (!r.ok) return setAviso({ ok: false, texto: r.erro });
       if (r.dados.mensagem) setAviso({ ok: true, texto: r.dados.mensagem });
       depois?.(r.dados);
-      router.refresh();
+      recarregar();
     });
   }
 

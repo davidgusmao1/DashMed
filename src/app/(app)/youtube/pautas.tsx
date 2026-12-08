@@ -3,6 +3,7 @@
 // Pautas (David, 14/11/26: perguntas frequentes viram conteúdo): a IA agrupa
 // as perguntas dos comentários em temas de vídeo; a equipe escolhe o que vira
 // conteúdo em "Conteúdos para mídias sociais".
+import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -19,6 +20,7 @@ export type Pauta = {
 
 function CartaoPauta({ p }: { p: Pauta }) {
   const router = useRouter();
+  const recarregar = useRecarregar();
   const [ocupado, setOcupado] = useState<"criar" | "descartar" | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -33,7 +35,7 @@ function CartaoPauta({ p }: { p: Pauta }) {
     const r = await descartarPauta(p.id);
     setOcupado(null);
     if (!r.ok) setAviso(r.msg);
-    router.refresh();
+    recarregar();
   }
 
   return (
@@ -72,7 +74,7 @@ function CartaoPauta({ p }: { p: Pauta }) {
 }
 
 export default function Pautas({ clienteId, pautas }: { clienteId: string; pautas: Pauta[] }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
   const novas = pautas.filter((p) => !p.conteudo_id);
@@ -84,7 +86,7 @@ export default function Pautas({ clienteId, pautas }: { clienteId: string; pauta
     const r = await chamarFuncao<{ mensagem: string }>("youtube-responder", { acao: "pautas", cliente_id: clienteId });
     setOcupado(false);
     setAviso(r.ok ? { ok: true, texto: r.dados.mensagem } : { ok: false, texto: r.erro });
-    router.refresh();
+    recarregar();
   }
 
   return (

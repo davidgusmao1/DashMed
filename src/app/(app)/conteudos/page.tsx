@@ -1,6 +1,11 @@
+"use client";
+
 import Link from "next/link";
-import { clientesDe, supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
 import { dataHora } from "@/lib/conteudo";
+import { useDados } from "@/lib/dados";
+import { useSessao } from "@/lib/sessao";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../loading";
 import NovoConteudo from "./novo-conteudo";
 
 // Conteúdos para mídias sociais (David, 10/11/26): assunto → referências →
@@ -24,22 +29,27 @@ const PASSO_VIDEO: Record<string, string> = {
   falhou: "Vídeo: falhou",
 };
 
-export default async function Conteudos() {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { emFoco } = await clientesDe(eu);
-  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
-  const supabase = await supabaseServidor();
+async function carregar(clienteId: string) {
   const { data: conteudos } = await supabase.from("conteudos")
     .select("id, assunto, pesquisa_estado, criado_em, atualizado_em")
-    .eq("cliente_id", emFoco.id).is("deleted_at", null).order("criado_em", { ascending: false }).limit(100);
+    .eq("cliente_id", clienteId).is("deleted_at", null).order("criado_em", { ascending: false }).limit(100);
   const ids = (conteudos ?? []).map((c) => c.id);
   const [{ data: roteiros }, { data: videos }] = ids.length
     ? await Promise.all([
       supabase.from("roteiros").select("id, conteudo_id, versao, estado").in("conteudo_id", ids).is("deleted_at", null).order("versao", { ascending: false }),
-      supabase.from("videos").select("roteiro_id, estado, criado_em").eq("cliente_id", emFoco.id).is("deleted_at", null).order("criado_em", { ascending: false }).limit(500),
+      supabase.from("videos").select("roteiro_id, estado, criado_em").eq("cliente_id", clienteId).is("deleted_at", null).order("criado_em", { ascending: false }).limit(500),
     ])
     : [{ data: [] }, { data: [] }];
+  return { conteudos, roteiros, videos };
+}
+
+// Montada no navegador desde 08/12/26 (lib/sessao.tsx, lib/dados.tsx): a tela abre na hora e a lista chega depois.
+export default function Conteudos() {
+  const { emFoco } = useSessao();
+  const { dados } = useDados(async () => (emFoco ? await carregar(emFoco.id) : null), [emFoco?.id]);
+  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
+  if (!dados) return <Carregando />;
+  const { conteudos, roteiros, videos } = dados;
   // o roteiro mais novo de cada conteúdo e o vídeo mais novo de cada roteiro
   const roteiroDe = new Map<string, { id: string; versao: number; estado: string }>();
   for (const r of roteiros ?? []) if (!roteiroDe.has(r.conteudo_id)) roteiroDe.set(r.conteudo_id, r);

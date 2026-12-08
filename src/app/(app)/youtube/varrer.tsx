@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState } from "react";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import { dataHora, minutosDesde } from "@/lib/conteudo";
@@ -18,7 +18,7 @@ const PASSO: Record<string, string> = {
 };
 
 export default function Varrer({ clienteId, v, podeVarrer }: { clienteId: string; v: Varredura | null; podeVarrer: boolean }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const rodando = v?.estado === "rodando";
@@ -30,7 +30,7 @@ export default function Varrer({ clienteId, v, podeVarrer }: { clienteId: string
     const r = await chamarFuncao("youtube-varrer", { acao: "varrer", cliente_id: clienteId });
     setOcupado(false);
     if (!r.ok) setAviso(r.erro);
-    router.refresh();
+    recarregar();
   }
 
   return (

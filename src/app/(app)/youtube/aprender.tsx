@@ -4,7 +4,7 @@
 // resposta diferente da que a IA sugeriu, a edição entra na conta. Aqui a IA
 // compara sugestão × publicado, propõe regras com o motivo e exemplos, e o
 // médico escolhe o que vira treinamento (nada entra sem ele aprovar).
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState } from "react";
 import { GraduationCap, LoaderCircle, Sparkles, X } from "lucide-react";
 import { chamarFuncao } from "@/lib/funcoes";
@@ -13,7 +13,7 @@ import { salvarTreino } from "./acoes";
 type Proposta = { texto: string; motivo: string; exemplos: { comentario: string; sugestao: string; publicado: string }[] };
 
 export default function AprenderEdicoes({ clienteId, edicoesNovas, podeTreinar }: { clienteId: string; edicoesNovas: number; podeTreinar: boolean }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [aberto, setAberto] = useState(false);
   const [analisando, setAnalisando] = useState(false);
   const [propostas, setPropostas] = useState<(Proposta & { usar: boolean })[] | null>(null);
@@ -47,14 +47,14 @@ export default function AprenderEdicoes({ clienteId, edicoesNovas, podeTreinar }
     if (erros.length) return setAviso({ ok: false, texto: `${salvos} salvo(s); ${erros.length} com erro: ${erros[0]}` });
     setAviso({ ok: true, texto: salvos ? `${salvos} treinamento(s) salvo(s). Valem para as próximas triagens e respostas.` : "Nada salvo." });
     setPropostas(null);
-    router.refresh();
+    recarregar();
   }
 
   function fechar() {
     setAberto(false);
     setPropostas(null);
     setAviso(null);
-    router.refresh();
+    recarregar();
   }
 
   if (!podeTreinar || edicoesNovas < 1) return null;

@@ -3,13 +3,13 @@
 // LGPD (David, 14/11/26, seguindo as recomendações): a pessoa pede para sair e
 // o administrador anonimiza o lead. Não tem volta, por isso pede o código do
 // lead digitado. O que a função faz está em anonimizar_lead() (0018).
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState } from "react";
 import { LoaderCircle, ShieldCheck } from "lucide-react";
 import { anonimizarLead } from "../../acoes";
 
 export default function Anonimizar({ leadId, codigo }: { leadId: string; codigo: string }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [aberto, setAberto] = useState(false);
   const [digitado, setDigitado] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -21,7 +21,7 @@ export default function Anonimizar({ leadId, codigo }: { leadId: string; codigo:
     const r = await anonimizarLead(leadId);
     setOcupado(false);
     setAviso({ ok: r.ok, texto: r.msg });
-    if (r.ok) { setAberto(false); router.refresh(); }
+    if (r.ok) { setAberto(false); recarregar(); }
   }
 
   return (

@@ -4,7 +4,7 @@
 // gravado em algum lugar ... gostaria de saber até onde é que vai gravar").
 // Tudo fica aqui, por cliente, até ser desativado. Os ativos entram em toda
 // triagem e resposta nova (os 40 mais recentes, até ~8.000 caracteres).
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState, useTransition } from "react";
 import { GraduationCap, Mic, Pencil } from "lucide-react";
 import { dataHora } from "@/lib/conteudo";
@@ -15,7 +15,7 @@ import JanelaTreino from "../youtube/treino";
 export type Treino = { id: string; texto: string; origem: "texto" | "voz" | "edicao"; ativo: boolean; criado_em: string; autor: string | null; do_comentario: boolean };
 
 function Linha({ t, podeEditar }: { t: Treino; podeEditar: boolean }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [editando, setEditando] = useState(false);
   const [texto, setTexto] = useState(t.texto);
   const [pendente, iniciar] = useTransition();
@@ -25,7 +25,7 @@ function Linha({ t, podeEditar }: { t: Treino; podeEditar: boolean }) {
     if (!r.ok) return setErro(r.msg);
     setErro(null);
     setEditando(false);
-    router.refresh();
+    recarregar();
   });
   return (
     <li className={`space-y-2 p-3 text-sm ${t.ativo ? "" : "opacity-60"}`}>
@@ -63,7 +63,7 @@ function Linha({ t, podeEditar }: { t: Treino; podeEditar: boolean }) {
 }
 
 export default function Treinos({ clienteId, treinos, podeEditar }: { clienteId: string; treinos: Treino[]; podeEditar: boolean }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [novo, setNovo] = useState(false);
   const ativos = treinos.filter((t) => t.ativo).length;
   return (
@@ -84,7 +84,7 @@ export default function Treinos({ clienteId, treinos, podeEditar }: { clienteId:
       ) : (
         <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">{treinos.map((t) => <Linha key={t.id + t.texto + t.ativo} t={t} podeEditar={podeEditar} />)}</ul>
       )}
-      {novo && <JanelaTreino clienteId={clienteId} comentarioId={null} aoFechar={() => { setNovo(false); router.refresh(); }} />}
+      {novo && <JanelaTreino clienteId={clienteId} comentarioId={null} aoFechar={() => { setNovo(false); recarregar(); }} />}
     </div>
   );
 }

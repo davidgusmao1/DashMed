@@ -4,7 +4,7 @@
 // "integracoes", que testa com o provedor e guarda no Vault; daqui para frente
 // a tela só vê os 4 últimos caracteres (David, 10/11/26: "faça um local onde eu
 // posso colocar as APIs/tokens necessárias").
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState } from "react";
 import { CircleCheck, CircleX, KeyRound } from "lucide-react";
 import { dataHora, type Integracao, NOME_MOTOR, PRECO_MINUTO_HEYGEN } from "@/lib/conteudo";
@@ -30,7 +30,7 @@ const PROVEDORES = {
 function CartaoChave({ clienteId, provedor, integ, podeEditar }: {
   clienteId: string; provedor: "anthropic" | "heygen"; integ: Integracao | undefined; podeEditar: boolean;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const info = PROVEDORES[provedor];
   const [chave, setChave] = useState("");
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -46,7 +46,7 @@ function CartaoChave({ clienteId, provedor, integ, podeEditar }: {
     else setAviso({ ok: r.dados.ok, texto: r.dados.mensagem });
     if (r.ok && acao === "salvar_chave") setChave("");
     setConfirmarRemocao(false);
-    router.refresh();
+    recarregar();
   }
 
   return (
@@ -113,7 +113,7 @@ type Opcoes = {
 };
 
 function EscolhaAvatar({ clienteId, integ, podeEditar }: { clienteId: string; integ: Integracao; podeEditar: boolean }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const p = integ.parametros;
   const [opcoes, setOpcoes] = useState<Opcoes | null>(null);
   const [avatar, setAvatar] = useState(p.avatar_id ?? "");
@@ -142,7 +142,7 @@ function EscolhaAvatar({ clienteId, integ, podeEditar }: { clienteId: string; in
     });
     setOcupado(false);
     setAviso(r.ok ? { ok: true, texto: r.dados.mensagem } : { ok: false, texto: r.erro });
-    if (r.ok) router.refresh();
+    if (r.ok) recarregar();
   }
 
   const escolhido = opcoes?.avatares.find((x) => x.id === avatar);

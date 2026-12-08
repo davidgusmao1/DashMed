@@ -9,6 +9,7 @@
 // - REALIZADOS (com "Data de Realização"): quem já fez — tira do resgate quem
 //   operou, dá a data do AH e marca o lado que falta (David, 11/11/26). A
 //   prévia já cruza com o CRM no banco e desfaz.
+import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { importarPlanilha, previaImportacao, type NumerosRealizados, type Previa, type Resultado } from "../acoes";
@@ -52,6 +53,7 @@ function NumerosDoCruzamento({ n, mesesAh }: { n: NumerosRealizados; mesesAh: nu
 }
 
 export default function Importador({ cliente }: { cliente: string }) {
+  const recarregar = useRecarregar();
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [previa, setPrevia] = useState<PreviaOk | null>(null);
   const [mesesAh, setMesesAh] = useState("6");
@@ -79,7 +81,7 @@ export default function Importador({ cliente }: { cliente: string }) {
     setErro(null);
     iniciar(async () => {
       const r = await importarPlanilha(fd);
-      if (r.ok) { setResultado(r); setPrevia(null); } else setErro(r.texto);
+      if (r.ok) { setResultado(r); setPrevia(null); recarregar(); } else setErro(r.texto);
     });
   }
 

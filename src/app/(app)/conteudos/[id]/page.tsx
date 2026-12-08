@@ -1,8 +1,13 @@
+"use client";
+
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
-import { supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
 import type { Bloco, Conteudo, Integracao, Perfil, Referencia, Roteiro, Video } from "@/lib/conteudo";
+import { useDados } from "@/lib/dados";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../../loading";
 import Atualizador from "./atualizador";
 import Cabecalho from "./cabecalho";
 import PassoReferencias from "./referencias";
@@ -10,22 +15,12 @@ import PassoRoteiro from "./roteiro";
 import PassoVideo from "./video";
 
 // Um conteúdo, nos três passos do fluxo do David (10/11/26): referências →
-// roteiro → vídeo. Tudo lido pela RLS de quem está logado.
-export default async function PaginaConteudo({ params, searchParams }: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<{ v?: string }>;
-}) {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { id } = await params;
-  const { v } = await searchParams;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const supabase = await supabaseServidor();
-
+// roteiro → vídeo. Tudo lido pela RLS de quem está logado, no navegador desde 08/12/26 (lib/dados.tsx).
+async function carregar(id: string, v: string | null) {
   const { data: c } = await supabase.from("conteudos")
     .select("id, cliente_id, assunto, orientacoes, pesquisa_estado, pesquisa_msg, pesquisa_iniciada_em, pesquisa_terminada_em, consultas, sintese, criado_em, atualizado_em")
     .eq("id", id).is("deleted_at", null).maybeSingle();
-  if (!c) notFound();
+  if (!c) return null;
   const conteudo = c as Conteudo;
 
   const [{ data: refs }, { data: roteiros }, { data: integ }, { data: perfil }] = await Promise.all([
@@ -47,6 +42,17 @@ export default async function PaginaConteudo({ params, searchParams }: {
         .eq("roteiro_id", roteiro.id).is("deleted_at", null).order("criado_em", { ascending: false }).limit(20),
     ])
     : [{ data: [] }, { data: [] }];
+  return { conteudo, refs, listaRoteiros, roteiro, integ, perfil, blocos, videos };
+}
+
+function Tela() {
+  const { id } = useParams<{ id: string }>();
+  const v = useSearchParams().get("v");
+  const valido = /^[0-9a-f-]{36}$/i.test(id);
+  const { dados } = useDados(async () => (valido ? await carregar(id, v) : null), [id, v]);
+  if (!valido || dados === null) return <p className="text-sm text-zinc-500">Conteúdo não encontrado.</p>;
+  if (!dados) return <Carregando />;
+  const { conteudo, refs, listaRoteiros, roteiro, integ, perfil, blocos, videos } = dados;
 
   const integracoes = (integ ?? []) as Integracao[];
   const referencias = (refs ?? []) as Referencia[];
@@ -84,4 +90,9 @@ export default async function PaginaConteudo({ params, searchParams }: {
       />
     </div>
   );
+}
+
+// useParams e useSearchParams numa página estática pedem o Suspense
+export default function PaginaConteudo() {
+  return <Suspense fallback={<Carregando />}><Tela /></Suspense>;
 }

@@ -1,19 +1,32 @@
-import { clientesDe, listaDeClientes, usuarioAtual } from "@/lib/supabase/server";
+"use client";
+
+// Área logada, montada no navegador (Jorge, 08/12/26: as telas têm de abrir na hora, sem esperar o servidor). O layout não busca nada no servidor: a sessão é lida uma vez (lib/sessao.tsx) e cada tela busca os
+// próprios dados (lib/dados.tsx). Assim a página é estática, o link já a traz antes do clique e ela abre na hora.
+import { RecarregarProvider } from "@/lib/dados";
+import { SessaoProvider, useSessao } from "@/lib/sessao";
+import Carregando from "./loading";
 import MenuLateral from "./menu-lateral";
 import SemAcesso from "./sem-acesso";
 
-export default async function LayoutDoApp({ children }: { children: React.ReactNode }) {
-  // o usuário e a lista de clientes saem juntos (a página que pedir de novo recebe a mesma leitura: cache do React)
-  const [eu] = await Promise.all([usuarioAtual(), listaDeClientes()]);
-  // Conta sem cadastro em Usuários (ou desativada). Não dá para redirecionar
-  // ao /login: o cookie continua valendo e o proxy mandaria de volta para cá.
-  if (!eu) return <SemAcesso />;
-  const { clientes, emFoco } = await clientesDe(eu);
+function Moldura({ children }: { children: React.ReactNode }) {
+  const { eu, clientes, emFoco, admin } = useSessao();
   return (
     <div className="flex min-h-screen max-md:flex-col">
-      <MenuLateral nome={eu.nome} email={eu.email} plataforma={eu.plataforma}
-        admin={eu.plataforma || (eu.papel === "admin" && eu.cliente_id === emFoco?.id)} clientes={clientes} emFoco={emFoco} />
+      <MenuLateral nome={eu.nome} email={eu.email} plataforma={eu.plataforma} admin={admin} clientes={clientes} emFoco={emFoco} />
       <main className="min-w-0 flex-1 p-4 md:p-8">{children}</main>
     </div>
+  );
+}
+
+export default function LayoutDoApp({ children }: { children: React.ReactNode }) {
+  return (
+    <SessaoProvider
+      semAcesso={<SemAcesso />}
+      carregando={<div className="min-h-screen p-4 md:p-8"><Carregando /></div>}
+    >
+      <RecarregarProvider>
+        <Moldura>{children}</Moldura>
+      </RecarregarProvider>
+    </SessaoProvider>
   );
 }

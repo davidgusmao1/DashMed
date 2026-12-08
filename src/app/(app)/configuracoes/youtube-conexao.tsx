@@ -4,7 +4,7 @@
 // passos: (1) o Client ID e o Client Secret do OAuth, criados no Google Cloud
 // do próprio médico; (2) "Conectar canal", que leva ao Google e volta. O
 // acesso contínuo (refresh token) fica no Vault; a tela vê só o canal.
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useState } from "react";
 import { CircleCheck, CircleX, Copy } from "lucide-react";
 import { dataHora, type Integracao } from "@/lib/conteudo";
@@ -20,7 +20,7 @@ export default function YoutubeConexao({ clienteId, google, youtube, podeEditar,
   podeEditar: boolean;
   retorno: { ok: boolean; texto: string } | null;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -38,7 +38,7 @@ export default function YoutubeConexao({ clienteId, google, youtube, podeEditar,
     setConfirmar(null);
     setAviso(r.ok ? { ok: r.dados.ok, texto: r.dados.mensagem } : { ok: false, texto: r.erro });
     if (r.ok && acao === "salvar_chave") { setClientId(""); setSecret(""); }
-    router.refresh();
+    recarregar();
   }
 
   async function conectar() {

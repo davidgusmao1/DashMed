@@ -10,7 +10,7 @@ import { useEffect, useState, useTransition } from "react";
 import { CalendarClock, ChevronLeft, ChevronRight, Clapperboard, House, LogOut, Megaphone, Settings, SquareKanban, Users, type LucideIcon } from "lucide-react";
 import type { Cliente } from "@/lib/supabase/server";
 import { supabase } from "@/lib/supabase/client";
-import { escolherCliente } from "./acoes";
+import { useSessao } from "@/lib/sessao";
 
 const ITENS: { href: string; label: string; icone: LucideIcon; soAdmin?: boolean }[] = [
   { href: "/inicio", label: "Início", icone: House },
@@ -39,6 +39,8 @@ export default function MenuLateral({ nome, email, plataforma, admin, clientes, 
   const router = useRouter();
   const [aberto, setAberto] = useState(true);
   const [trocando, iniciar] = useTransition();
+  // a troca grava o cookie e muda o cliente em foco: cada tela busca de novo pelo cliente novo (lib/dados.tsx)
+  const { trocarCliente } = useSessao();
   useEffect(() => {
     try { setAberto(localStorage.getItem(CHAVE) !== "0"); } catch { /* sem storage: aberto */ }
   }, []);
@@ -59,7 +61,7 @@ export default function MenuLateral({ nome, email, plataforma, admin, clientes, 
       className="campo py-1.5 text-xs"
       value={emFoco?.id ?? ""}
       disabled={trocando}
-      onChange={(e) => { const id = e.target.value; iniciar(async () => { await escolherCliente(id); router.refresh(); }); }}
+      onChange={(e) => { const id = e.target.value; iniciar(async () => { await trocarCliente(id); }); }}
     >
       {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
     </select>

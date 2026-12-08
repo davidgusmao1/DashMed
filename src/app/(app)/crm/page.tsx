@@ -1,8 +1,16 @@
+"use client";
+
+import Form from "next/form";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { Search, Upload } from "lucide-react";
-import { clientesDe, supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
 import { ETAPAS, ehCirurgia, type Etapa } from "@/lib/crm";
 import { hojeSP } from "@/lib/datas";
+import { useDados } from "@/lib/dados";
+import { useSessao } from "@/lib/sessao";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../loading";
 import Quadro, { type Cartao, type Coluna } from "./quadro";
 
 // CRM de resgate em Kanban (David, 11/11/26: "para que minhas secretárias
@@ -12,21 +20,11 @@ import Quadro, { type Cartao, type Coluna } from "./quadro";
 
 const POR_COLUNA = 60;
 
-export default async function Crm({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { emFoco } = await clientesDe(eu);
-  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
-
-  const sp = await searchParams;
-  const proc = typeof sp.proc === "string" && sp.proc ? sp.proc : "cirurgias";
-  const busca = typeof sp.q === "string" ? sp.q.replace(/[%_,()]/g, " ").trim().slice(0, 60) : "";
-  const meus = sp.resp === "meus";
-
-  const supabase = await supabaseServidor();
+// Montada no navegador desde 08/12/26 (lib/sessao.tsx, lib/dados.tsx): a tela abre na hora e as colunas chegam depois.
+async function carregar(clienteId: string, euId: string, proc: string, busca: string, meus: boolean) {
   const [{ data: resumo, error: erroResumo }, { data: usuarios }] = await Promise.all([
-    supabase.rpc("resumo_crm", { p_cliente: emFoco.id }),
-    supabase.from("usuarios").select("id, nome").eq("cliente_id", emFoco.id).eq("ativo", true).is("deleted_at", null).order("nome"),
+    supabase.rpc("resumo_crm", { p_cliente: clienteId }),
+    supabase.from("usuarios").select("id, nome").eq("cliente_id", clienteId).eq("ativo", true).is("deleted_at", null).order("nome"),
   ]);
   const linhasResumo = (resumo ?? []) as { procedimento: string; situacao: string; n: number }[];
   const porProc = new Map<string, number>();
@@ -44,7 +42,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ [k
   const hoje = hojeSP();
   const coluna = (etapa: Etapa) => {
     let q = (supabase.from("terapias").select(campos, { count: "exact" }) as unknown as Consulta)
-      .eq("cliente_id", emFoco.id).is("deleted_at", null);
+      .eq("cliente_id", clienteId).is("deleted_at", null);
     // AH já aplicado volta sozinho para "A contatar" quando passa do prazo de
     // renovação (David, 11/11/26: "passou de 6 meses, ele é candidato a ser
     // chamado novamente") — sem cron: a coluna lê o vencimento
@@ -53,7 +51,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ [k
     else q = q.eq("situacao", etapa);
     if (filtro) q = q.in("procedimento", filtro.length ? filtro : ["—"]);
     if (busca) q = q.ilike("pacientes.nome", `%${busca}%`);
-    if (meus) q = q.eq("responsavel_id", eu.id);
+    if (meus) q = q.eq("responsavel_id", euId);
     // quem tem retorno marcado primeiro; depois a indicação mais recente (mais fácil de resgatar)
     return q.order("retornar_em", { ascending: true, nullsFirst: false })
       .order("ultima_indicacao_em", { ascending: false, nullsFirst: false })
@@ -66,6 +64,19 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ [k
     total: respostas[i].count ?? 0,
     cartoes: (respostas[i].data ?? []) as unknown as Cartao[],
   }));
+  return { porProc, procedimentos, cirurgias, erro, colunas, usuarios, hoje };
+}
+
+function Tela() {
+  const { eu, emFoco } = useSessao();
+  const sp = useSearchParams();
+  const proc = sp.get("proc") || "cirurgias";
+  const busca = (sp.get("q") ?? "").replace(/[%_,()]/g, " ").trim().slice(0, 60);
+  const meus = sp.get("resp") === "meus";
+  const { dados } = useDados(async () => (emFoco ? await carregar(emFoco.id, eu.id, proc, busca, meus) : null), [emFoco?.id, eu.id, proc, busca, meus]);
+  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
+  if (!dados) return <Carregando />;
+  const { porProc, procedimentos, cirurgias, erro, colunas, usuarios, hoje } = dados;
 
   const link = (p: { proc?: string; q?: string; resp?: string }) => {
     const u = new URLSearchParams();
@@ -109,7 +120,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ [k
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <form action="/crm" className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-sm">
+            <Form action="/crm" className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-sm">
               {proc !== "cirurgias" && <input type="hidden" name="proc" value={proc} />}
               {meus && <input type="hidden" name="resp" value="meus" />}
               <div className="relative min-w-0 flex-1">
@@ -117,7 +128,7 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ [k
                 <input name="q" defaultValue={busca} placeholder="Buscar paciente pelo nome" className="campo pl-8" />
               </div>
               <button className="botao-claro shrink-0">Buscar</button>
-            </form>
+            </Form>
             <Link href={link({ resp: meus ? "" : "meus" })} className={chip(meus)}>Só os meus</Link>
             {busca && <Link href={link({ q: "" })} className="text-xs text-zinc-500 underline">limpar busca</Link>}
           </div>
@@ -126,4 +137,9 @@ export default async function Crm({ searchParams }: { searchParams: Promise<{ [k
       )}
     </div>
   );
+}
+
+// useSearchParams numa página estática pede o Suspense
+export default function Crm() {
+  return <Suspense fallback={<Carregando />}><Tela /></Suspense>;
 }

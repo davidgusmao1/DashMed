@@ -3,7 +3,7 @@
 // Passo 1: referências. A IA monta as buscas e faz a triagem; a lista vem da
 // Europe PMC (PubMed, com PMID). O médico depura: marca o que entra no
 // roteiro (David, 10/11/26: "uma vez depurado o assunto...").
-import { useRouter } from "next/navigation";
+import { useRecarregar } from "@/lib/dados";
 import { useMemo, useState, useTransition } from "react";
 import { BookOpen, ExternalLink, LoaderCircle, Search } from "lucide-react";
 import { type Conteudo, dataHora, linkPubmed, minutosDesde, type Referencia, rotuloEvidencia } from "@/lib/conteudo";
@@ -53,7 +53,7 @@ function LinhaReferencia({ r, marcada, onMarcar }: { r: Referencia; marcada: boo
 }
 
 export default function PassoReferencias({ conteudo, referencias, temChave }: { conteudo: Conteudo; referencias: Referencia[]; temChave: boolean }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [aviso, setAviso] = useState<string | null>(null);
   const [disparando, setDisparando] = useState(false);
   const [filtro, setFiltro] = useState<Filtro>("todas");
@@ -74,7 +74,7 @@ export default function PassoReferencias({ conteudo, referencias, temChave }: { 
     const r = await chamarFuncao("conteudos-pesquisa", { conteudo_id: conteudo.id });
     setDisparando(false);
     if (!r.ok) setAviso(r.erro);
-    router.refresh();
+    recarregar();
   }
 
   function marcar(r: Referencia, v: boolean) {
@@ -85,7 +85,7 @@ export default function PassoReferencias({ conteudo, referencias, temChave }: { 
         setMarcacoes((m) => ({ ...m, [r.id]: !v }));
         setAviso(`Não salvou a marcação: ${res?.msg ?? "erro"}`);
       } else {
-        router.refresh();
+        recarregar();
       }
     });
   }

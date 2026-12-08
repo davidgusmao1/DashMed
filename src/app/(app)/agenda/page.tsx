@@ -1,7 +1,14 @@
+"use client";
+
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 import { ChevronRight, PhoneOff, Upload } from "lucide-react";
-import { clientesDe, supabaseServidor, usuarioAtual } from "@/lib/supabase/server";
 import { dataBR, diasEntre, hojeSP, prazoTexto, somarDias } from "@/lib/datas";
+import { useDados } from "@/lib/dados";
+import { useSessao } from "@/lib/sessao";
+import { supabase } from "@/lib/supabase/client";
+import Carregando from "../loading";
 import { telefoneBR } from "@/lib/telefone";
 import { ROTULO_ETAPA } from "@/lib/crm";
 
@@ -38,25 +45,14 @@ type Linha = {
   pacientes: { id: string; nome: string; telefone: string | null } | null;
 };
 
-export default async function Agenda({ searchParams }: { searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
-  const eu = await usuarioAtual();
-  if (!eu) return null;
-  const { emFoco } = await clientesDe(eu);
-  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
-
-  const sp = await searchParams;
-  const aba: Aba = ABAS.some((a) => a.chave === sp.ver) ? (sp.ver as Aba) : "chamar";
-  const janela = JANELAS.some((j) => j.chave === sp.janela) ? String(sp.janela) : "30";
-  const hoje = hojeSP();
-  const limite = janela === "todas" ? null : janela === "0" ? somarDias(hoje, -1) : somarDias(hoje, Number(janela));
-
-  const supabase = await supabaseServidor();
+// Montada no navegador desde 08/12/26 (lib/sessao.tsx, lib/dados.tsx): a tela abre na hora e a lista chega depois.
+async function carregar(clienteId: string, aba: Aba, limite: string | null) {
   // Cada aba é um filtro sobre as terapias do cliente em foco. O construtor de
   // consultas do supabase-js, sem tipos gerados do banco, estoura a inferência
   // do TypeScript quando passa por uma função; daí o tipo solto aqui.
   type Consulta = ReturnType<ReturnType<typeof supabase.from>["select"]>;
   const filtrar = (q: Consulta, qual: Aba): Consulta => {
-    q = q.eq("cliente_id", emFoco.id).is("deleted_at", null);
+    q = q.eq("cliente_id", clienteId).is("deleted_at", null);
     if (qual === "chamar") {
       // Agenda = renovação por data: tem vencimento e está em contato ou já
       // foi feita e vai vencer. Sem vencimento (ex.: cirurgia a resgatar) o
@@ -71,7 +67,9 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
   };
   const contar = (qual: Aba) => filtrar(supabase.from("terapias").select("id", { count: "exact", head: true }), qual);
 
-  const [lista, ...contagens] = await Promise.all([
+  // a contagem geral (o cliente tem alguma terapia?) sai junto com a lista e as abas, não depois
+  const [algumas, lista, ...contagens] = await Promise.all([
+    supabase.from("terapias").select("id", { count: "exact", head: true }).eq("cliente_id", clienteId).is("deleted_at", null),
     filtrar(
       supabase.from("terapias").select(
         "id, procedimento, ultima_indicacao_em, vence_em, revisar, revisar_motivo, situacao, pacientes(id, nome, telefone)",
@@ -84,8 +82,22 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
   const erro = lista.error ?? contagens.find((c) => c.error)?.error;
   const linhas = (lista.data ?? []) as unknown as Linha[];
   const total = lista.count ?? linhas.length;
-  const { count: algumaTerapia } = await supabase.from("terapias").select("id", { count: "exact", head: true })
-    .eq("cliente_id", emFoco.id).is("deleted_at", null);
+  return { erro, linhas, total, contagens: contagens.map((c) => c.count), algumaTerapia: algumas.count };
+}
+
+function Tela() {
+  const { emFoco } = useSessao();
+  const sp = useSearchParams();
+  const ver = sp.get("ver");
+  const aba: Aba = ABAS.some((a) => a.chave === ver) ? (ver as Aba) : "chamar";
+  const janelaPedida = sp.get("janela");
+  const janela = JANELAS.some((j) => j.chave === janelaPedida) ? String(janelaPedida) : "30";
+  const hoje = hojeSP();
+  const limite = janela === "todas" ? null : janela === "0" ? somarDias(hoje, -1) : somarDias(hoje, Number(janela));
+  const { dados } = useDados(async () => (emFoco ? await carregar(emFoco.id, aba, limite) : null), [emFoco?.id, aba, limite]);
+  if (!emFoco) return <p className="text-sm text-zinc-500">Nenhum cliente cadastrado.</p>;
+  if (!dados) return <Carregando />;
+  const { erro, linhas, total, contagens, algumaTerapia } = dados;
 
   const link = (p: { ver?: Aba; janela?: string }) => {
     const ver = p.ver ?? aba;
@@ -119,7 +131,7 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
               <Link key={a.chave} href={link({ ver: a.chave })}
                 className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium ${aba === a.chave ? "border-teal-700 text-teal-800" : "border-transparent text-zinc-500 hover:text-zinc-900"}`}>
                 {a.rotulo}
-                <span className={`rounded-full px-1.5 text-xs ${aba === a.chave ? "bg-teal-700 text-white" : "bg-zinc-100 text-zinc-600"}`}>{contagens[i].count ?? "–"}</span>
+                <span className={`rounded-full px-1.5 text-xs ${aba === a.chave ? "bg-teal-700 text-white" : "bg-zinc-100 text-zinc-600"}`}>{contagens[i] ?? "–"}</span>
               </Link>
             ))}
           </nav>
@@ -175,4 +187,9 @@ export default async function Agenda({ searchParams }: { searchParams: Promise<{
       )}
     </div>
   );
+}
+
+// useSearchParams numa página estática pede o Suspense
+export default function Agenda() {
+  return <Suspense fallback={<Carregando />}><Tela /></Suspense>;
 }

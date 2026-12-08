@@ -2,8 +2,8 @@
 
 // O CRM do YouTube Seller: uma coluna por etapa do lead. Mudar de etapa vai
 // para o histórico do lead sozinho (gatilho no banco).
+import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { dataHora } from "@/lib/conteudo";
 import { ETAPAS, type Lead } from "@/lib/youtube";
@@ -16,7 +16,7 @@ export type CartaoLead = Pick<Lead, "id" | "nome" | "foto_url" | "codigo" | "eta
 const LIMITE_COLUNA = 60;
 
 function Cartao({ l }: { l: CartaoLead }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [etapa, setEtapa] = useState(l.etapa);
   const [pendente, iniciar] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
@@ -45,7 +45,7 @@ function Cartao({ l }: { l: CartaoLead }) {
             setErro(null);
             iniciar(async () => {
               const r = await moverLead(l.id, nova);
-              if (!r.ok) { setEtapa(antes); setErro(r.msg); } else router.refresh();
+              if (!r.ok) { setEtapa(antes); setErro(r.msg); } else recarregar();
             });
           }}>
           {ETAPAS.map((e) => <option key={e.id} value={e.id}>{e.rotulo}</option>)}

@@ -9,8 +9,8 @@
 // lead"); agradecimento de elogio não. "Enviar para revisar" (15/11/26: "já
 // cria uma resposta de [IA] pronta ... barrinha na lateral pintando de verde"):
 // a IA escreve e a resposta vai para a fila com a barra verde, sem abrir aqui.
+import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ExternalLink, GraduationCap, ListPlus, LoaderCircle, MessageSquareReply, Send, Sparkles } from "lucide-react";
 import { dataHora } from "@/lib/conteudo";
@@ -51,7 +51,7 @@ const NA_FILA = ["rascunho", "falhou"];
 export default function ResponderComentario({ c, canal, clienteId, videoIndicado }: {
   c: ParaResponder; canal: string; clienteId: string; videoIndicado: string | null;
 }) {
-  const router = useRouter();
+  const recarregar = useRecarregar();
   const [aberto, setAberto] = useState(false);
   const [texto, setTexto] = useState("");
   // o último texto que a IA escreveu: trocar o que o médico escreveu por outro
@@ -154,7 +154,7 @@ export default function ResponderComentario({ c, canal, clienteId, videoIndicado
     setInstrucao("");
     setTrocar(false);
     setAviso({ ok: true, texto: "A IA escreveu a sugestão; revise antes de publicar. Ela também ficou em “Respostas para revisar”; nada foi publicado." });
-    router.refresh();
+    recarregar();
   }
 
   /** "Enviar para revisar": resposta pronta na fila, com a barra verde, sem abrir aqui */
@@ -166,7 +166,7 @@ export default function ResponderComentario({ c, canal, clienteId, videoIndicado
       const m = await marcarRevisada(c.id, true);
       setOcupado(null);
       setAviso(m.ok ? { ok: true, texto: "Já estava em “Respostas para revisar”; agora com a barra verde.", fila: true } : { ok: false, texto: m.msg });
-      if (m.ok) router.refresh();
+      if (m.ok) recarregar();
       return;
     }
     setOcupado("enviar");
@@ -181,7 +181,7 @@ export default function ResponderComentario({ c, canal, clienteId, videoIndicado
     setAviso(r.dados.revisada
       ? { ok: true, texto: `A IA escreveu a resposta e ela foi para “Respostas para revisar”, com a barra verde. Nada foi publicado.${!c.lead_id && r.dados.codigo ? ` A pessoa virou lead (${r.dados.codigo}).` : ""}`, fila: true }
       : { ok: false, texto: `A IA escreveu, mas há um problema: ${r.dados.problema ?? "veja na fila"}. A resposta está na fila sem a barra verde, para você corrigir.`, fila: true });
-    router.refresh();
+    recarregar();
   }
 
   /** "Pôr o código no texto": a pessoa vira lead já e o código entra no fim da resposta */
@@ -198,7 +198,7 @@ export default function ResponderComentario({ c, canal, clienteId, videoIndicado
       cod = r.dados.codigo;
       setCodigo(cod);
       setAviso({ ok: true, texto: r.dados.mensagem });
-      router.refresh();
+      recarregar();
     }
     setTexto((t) => `${t.trim()} (informe o código ${cod})`.trim());
   }
@@ -237,13 +237,13 @@ export default function ResponderComentario({ c, canal, clienteId, videoIndicado
     setConfirmar(false);
     if (!r.ok) {
       setAviso({ ok: false, texto: r.erro });
-      router.refresh();
+      recarregar();
       return;
     }
     const aprende = editouDeVerdade(daIa ?? c.sugestao_ia, t);
     setAviso({ ok: true, texto: aprende ? `${r.dados.mensagem} Você mudou o texto da IA: ele entra em "Aprender com minhas edições".` : r.dados.mensagem });
     setAberto(false);
-    router.refresh();
+    recarregar();
   }
 
   async function guardar() {
@@ -253,7 +253,7 @@ export default function ResponderComentario({ c, canal, clienteId, videoIndicado
     setAviso(r.ok ? { ok: true, texto: "Salvo em “Respostas para revisar”. Dá para publicar de lá ou daqui." } : { ok: false, texto: r.msg });
     if (r.ok) {
       setDaIa(null);
-      router.refresh();
+      recarregar();
     }
   }
 
@@ -263,7 +263,7 @@ export default function ResponderComentario({ c, canal, clienteId, videoIndicado
     setOcupado(null);
     setAviso(r.ok ? { ok: true, texto: "Tirado da fila de respostas." } : { ok: false, texto: r.msg });
     setAberto(false);
-    router.refresh();
+    recarregar();
   }
 
   const carregando = (rotulo: string) => <><LoaderCircle size={14} className="animate-spin" /> {rotulo}</>;

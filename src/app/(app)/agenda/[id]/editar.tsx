@@ -3,6 +3,7 @@
 // Formulários da ficha da terapia. Cada um mostra o resultado que a ação
 // devolveu — inclusive a recusa (falha silenciosa é bug duplo).
 import { useActionState } from "react";
+import { comRecarga, useRecarregar } from "@/lib/dados";
 import { confirmarIndicacao, mudarSituacao, salvarTelefone, salvarVencimento, type Retorno } from "../acoes";
 import { telefoneBR } from "@/lib/telefone";
 import { ETAPAS } from "@/lib/crm";
@@ -13,7 +14,8 @@ function Aviso({ r }: { r: Retorno }) {
 }
 
 export function FormTelefone({ pacienteId, telefone }: { pacienteId: string; telefone: string | null }) {
-  const [r, acao, salvando] = useActionState(salvarTelefone, null);
+  const recarregar = useRecarregar();
+  const [r, acao, salvando] = useActionState(comRecarga(recarregar, salvarTelefone), null);
   return (
     <form action={acao} className="space-y-2">
       <input type="hidden" name="paciente_id" value={pacienteId} />
@@ -29,7 +31,8 @@ export function FormTelefone({ pacienteId, telefone }: { pacienteId: string; tel
 }
 
 export function FormVencimento({ terapiaId, venceEm }: { terapiaId: string; venceEm: string | null }) {
-  const [r, acao, salvando] = useActionState(salvarVencimento, null);
+  const recarregar = useRecarregar();
+  const [r, acao, salvando] = useActionState(comRecarga(recarregar, salvarVencimento), null);
   return (
     <form action={acao} className="space-y-2">
       <input type="hidden" name="terapia_id" value={terapiaId} />
@@ -46,7 +49,8 @@ export function FormVencimento({ terapiaId, venceEm }: { terapiaId: string; venc
 const OPCOES = ETAPAS;
 
 export function FormSituacao({ terapiaId, situacao }: { terapiaId: string; situacao: string }) {
-  const [r, acao, salvando] = useActionState(mudarSituacao, null);
+  const recarregar = useRecarregar();
+  const [r, acao, salvando] = useActionState(comRecarga(recarregar, mudarSituacao), null);
   return (
     <form action={acao} className="space-y-2">
       <input type="hidden" name="terapia_id" value={terapiaId} />
@@ -65,7 +69,8 @@ export function FormSituacao({ terapiaId, situacao }: { terapiaId: string; situa
 }
 
 export function FormConfirmar({ terapiaId }: { terapiaId: string }) {
-  const [r, acao, salvando] = useActionState(confirmarIndicacao, null);
+  const recarregar = useRecarregar();
+  const [r, acao, salvando] = useActionState(comRecarga(recarregar, confirmarIndicacao), null);
   return (
     <form action={acao} className="space-y-2">
       <input type="hidden" name="terapia_id" value={terapiaId} />

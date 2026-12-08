@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { comRecarga, useRecarregar } from "@/lib/dados";
 import type { Perfil } from "@/lib/conteudo";
 import { salvarPerfil, type EstadoForm } from "./acoes";
 
@@ -15,7 +16,8 @@ const CAMPOS: { nome: keyof Perfil; rotulo: string; dica: string; longo?: boolea
 ];
 
 export default function PerfilForm({ perfil, podeEditar }: { perfil: Perfil | null; podeEditar: boolean }) {
-  const [estado, acao, salvando] = useActionState<EstadoForm, FormData>(salvarPerfil, null);
+  const recarregar = useRecarregar();
+  const [estado, acao, salvando] = useActionState<EstadoForm, FormData>(comRecarga(recarregar, salvarPerfil), null);
   return (
     <form action={acao} className="cartao space-y-4 p-5">
       <div>
