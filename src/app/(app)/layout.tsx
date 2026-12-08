@@ -1,9 +1,10 @@
-import { clientesDe, usuarioAtual } from "@/lib/supabase/server";
+import { clientesDe, listaDeClientes, usuarioAtual } from "@/lib/supabase/server";
 import MenuLateral from "./menu-lateral";
 import SemAcesso from "./sem-acesso";
 
 export default async function LayoutDoApp({ children }: { children: React.ReactNode }) {
-  const eu = await usuarioAtual();
+  // o usuário e a lista de clientes saem juntos (a página que pedir de novo recebe a mesma leitura: cache do React)
+  const [eu] = await Promise.all([usuarioAtual(), listaDeClientes()]);
   // Conta sem cadastro em Usuários (ou desativada). Não dá para redirecionar
   // ao /login: o cookie continua valendo e o proxy mandaria de volta para cá.
   if (!eu) return <SemAcesso />;
