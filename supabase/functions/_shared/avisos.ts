@@ -18,7 +18,9 @@ import { perguntasParecidas } from "./texto.ts";
 const DIAS_VIDEO_NOVO = 14;
 /** Pergunta de mais de um ano não recebe aviso: parece robô. */
 const DIAS_PERGUNTA = 365;
-const MAX_PARA_IA = 100;
+/** Medido em 30/12/26 com as perguntas reais: em "a perna ficou mais
+ *  comprida?", 100 pegavam 17 das 22 do assunto; 200 pegam 21. */
+const MAX_PARA_IA = 200;
 /** Avisos por chamada: 3 lotes de 6 ao mesmo tempo cabem no relógio da edge. */
 export const MAX_AVISOS = 18;
 const LOTE = 6;
