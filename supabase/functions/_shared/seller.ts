@@ -241,7 +241,7 @@ export type ParaRedigir = {
   /** vídeos do canal que podem responder à dúvida (pré-seleção de videosParecidos); no aviso, só o vídeo novo */
   videos: VideoCatalogo[];
   /** aviso de vídeo novo (0023): já tinha resposta? qual? */
-  aviso: { ja_respondida: boolean; resposta_anterior: string | null } | null;
+  aviso: { ja_respondida: boolean; resposta_anterior: string | null; perguntou_em: string } | null;
 };
 
 const REGRAS_CFM = `Regras da Resolução CFM 2.336/2023 que toda resposta cumpre:
@@ -267,7 +267,7 @@ Cada resposta:
 - elogio ou agradecimento sem pergunta: agradeça em uma ou duas frases, sem oferta;
 - cada resposta é escrita para aquele comentário: não repita a mesma abertura nem o mesmo fechamento entre as respostas do lote;
 - quando o item trouxer VÍDEOS DO CANAL e um deles responder bem à dúvida da pessoa, indique UM, pelo título entre aspas, numa frase curta (ex.: 'Tenho um vídeo no canal sobre isso: "Título"'); encurte o título tirando o nome do médico, emojis e número de episódio; nunca ponha link; se nenhum servir de verdade, não indique (video = 0). Em continuação de conversa, só indique se a pessoa pediu mais informação;
-- quando o item trouxer AVISO DE VÍDEO NOVO, você está voltando a um comentário antigo porque gravou um vídeo sobre o que a pessoa perguntou. Lembre em poucas palavras o que ELA perguntou, diga que gravou um vídeo sobre isso, cite o título entre aspas e diga que está aqui no canal (ex.: 'Oi, Maria! Você me perguntou sobre andar de moto depois da prótese. Gravei um vídeo só sobre isso: "Título". Está aqui no canal.'). O título é obrigatório (video = 1); pode tirar dele só o nome do médico, emojis e número de episódio. Não conte o que o vídeo conclui: você só tem o título. Não peça desculpas pela demora nem diga há quanto tempo ela perguntou. Se disser JÁ RESPONDIDA, não repita a resposta anterior nem se apresente de novo; se disser AINDA SEM RESPOSTA, responda antes à pergunta em uma frase, em termos gerais. Termine com um convite de uma frase, com UMA opção de atendimento e o código;
+- quando o item trouxer AVISO DE VÍDEO NOVO, você está voltando a um comentário antigo porque gravou um vídeo sobre o que a pessoa perguntou. Lembre em poucas palavras o que ELA perguntou, diga que gravou um vídeo sobre isso, cite o título entre aspas e diga que está aqui no canal (ex.: 'Oi, Maria! Você me perguntou sobre andar de moto depois da prótese. Gravei um vídeo só sobre isso: "Título". Está aqui no canal.'). O título é obrigatório (video = 1); pode tirar dele só o nome do médico, emojis e número de episódio. Não conte o que o vídeo conclui: você só tem o título. Não peça desculpas pela demora nem diga há quanto tempo ela perguntou. Compare a data da pergunta com a de hoje: cirurgia, consulta ou prazo que a pessoa citou e que já passou não pode aparecer como se ainda fosse acontecer (deixe de fora, ou diga "se já operou"). Se disser JÁ RESPONDIDA, não repita a resposta anterior nem se apresente de novo; se disser AINDA SEM RESPOSTA, responda antes à pergunta em uma frase, em termos gerais. Termine com um convite de uma frase, com UMA opção de atendimento e o código;
 - quando o item trouxer CONVERSA ATÉ AQUI, é a continuação de uma conversa em que você já respondeu: responda só à NOVA MENSAGEM, sem se apresentar de novo e sem repetir a oferta inteira; retome só o que a pessoa pediu agora (por exemplo, o telefone de orçamento com o código).
 
 Opções de atendimento configuradas:
@@ -280,6 +280,8 @@ ${REGRAS_CFM}${blocoTreino(treinos, "resposta")}`;
 }
 
 export type Redigido = { texto: string; problema: string | null; video_id: string | null };
+
+const diaBr = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
 
 export async function redigir(clienteId: string, itens: ParaRedigir[], c: Config, instrucao?: string): Promise<Map<string, Redigido>> {
   const [perfil, treinos] = await Promise.all([carregarPerfil(clienteId), carregarTreinos(clienteId)]);
@@ -307,7 +309,7 @@ export async function redigir(clienteId: string, itens: ParaRedigir[], c: Config
     `c${i + 1} | ${x.codigo ? `código ${x.codigo}` : "SEM CÓDIGO (não peça código; se indicar telefone ou WhatsApp, peça para dizer que veio do YouTube)"} | vídeo: ${x.video_titulo ?? "?"} | autor: ${x.autor_nome}`,
     `triagem: ${x.categoria ?? "?"}${x.urgente ? " | URGENTE" : ""}${x.procedimentos.length ? ` | ${x.procedimentos.join(", ")}` : ""}${x.resumo ? ` | ${x.resumo}` : ""}`,
     x.conversa ? `CONVERSA ATÉ AQUI:\n${x.conversa}\nNOVA MENSAGEM (responda a esta): ${x.texto.slice(0, 2000)}` : `comentário: ${x.texto.slice(0, 2000)}`,
-    x.aviso ? `AVISO DE VÍDEO NOVO: "${x.videos[0]?.titulo ?? "?"}" | ${x.aviso.ja_respondida ? `JÁ RESPONDIDA${x.aviso.resposta_anterior ? `; você escreveu: ${x.aviso.resposta_anterior.replace(/\s+/g, " ").slice(0, 700)}` : " por você, direto no YouTube"}` : "AINDA SEM RESPOSTA"}` : null,
+    x.aviso ? `AVISO DE VÍDEO NOVO: "${x.videos[0]?.titulo ?? "?"}" | perguntou em ${diaBr(x.aviso.perguntou_em)}, hoje é ${diaBr(new Date().toISOString())} | ${x.aviso.ja_respondida ? `JÁ RESPONDIDA${x.aviso.resposta_anterior ? `; você escreveu: ${x.aviso.resposta_anterior.replace(/\s+/g, " ").slice(0, 700)}` : " por você, direto no YouTube"}` : "AINDA SEM RESPOSTA"}` : null,
     !x.aviso && x.videos.length ? `VÍDEOS DO CANAL: ${x.videos.map((v, j) => `${j + 1}) "${v.titulo}"`).join(" | ")}` : null,
   ].filter(Boolean).join("\n")).join("\n\n");
   const r = await pedirJson<{ respostas: { id: string; texto: string; video?: number }[] }>(claude, {
@@ -423,7 +425,7 @@ export async function paraRedigir(filtro: { clienteId: string; ids?: string[]; l
     lead_id: l.lead_id ?? null, conversa_de: l.conversa_de ?? null, conversa: conversas.get(l.id) ?? null,
     videos: l.aviso_video_id ? [doAviso.get(l.aviso_video_id)].filter((v) => !!v)
       : videosParecidos([l.texto, l.resumo ?? "", ...(l.procedimentos ?? [])].join(" "), (catalogo ?? []) as VideoCatalogo[], l.video_id),
-    aviso: l.aviso_video_id ? { ja_respondida: !!l.aviso_de, resposta_anterior: l.aviso_de ? anterior.get(l.aviso_de) ?? null : null } : null,
+    aviso: l.aviso_video_id ? { ja_respondida: !!l.aviso_de, resposta_anterior: l.aviso_de ? anterior.get(l.aviso_de) ?? null : null, perguntou_em: l.publicado_em } : null,
   }));
 }
 

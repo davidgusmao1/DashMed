@@ -6,7 +6,7 @@
 // para "Respostas para revisar" e só saem quando ele publicar.
 import { useRecarregar } from "@/lib/dados";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BellRing, ExternalLink, LoaderCircle, Search, Sparkles, X } from "lucide-react";
 import { dataHora } from "@/lib/conteudo";
 import { chamarFuncao } from "@/lib/funcoes";
@@ -47,19 +47,24 @@ function contarPreparados(pessoas: PessoaAviso[]): string {
   return [...n].map(([estado, q]) => `${q} ${estado}`).join(", ");
 }
 
-function useProcurar(clienteId: string, videoId: string) {
+// O recado (resultado da procura ou do preparo) fica na página, não no cartão:
+// com o resultado o vídeo muda de seção, e um recado guardado no cartão sumiria
+// junto (foi o que aconteceu no primeiro teste, 30/12/26).
+type Recado = { ok: boolean; texto: string; fila: boolean };
+type AoRecado = (videoId: string, r: Recado | null) => void;
+
+function useProcurar(clienteId: string, videoId: string, aoRecado: AoRecado) {
   const recarregar = useRecarregar();
   const [procurando, setProcurando] = useState(false);
-  const [aviso, setAviso] = useState<string | null>(null);
   async function procurar() {
     setProcurando(true);
-    setAviso(null);
+    aoRecado(videoId, null);
     const r = await chamarFuncao<{ mensagem: string }>("youtube-responder", { acao: "avisos_procurar", cliente_id: clienteId, video_id: videoId });
     setProcurando(false);
-    setAviso(r.ok ? r.dados.mensagem : r.erro);
+    aoRecado(videoId, { ok: r.ok, texto: r.ok ? r.dados.mensagem : r.erro, fila: false });
     recarregar();
   }
-  return { procurar, procurando, aviso };
+  return { procurar, procurando };
 }
 
 function BotaoProcurar({ v, procurar, procurando }: { v: VideoAviso; procurar: () => void; procurando: boolean }) {
@@ -70,13 +75,19 @@ function BotaoProcurar({ v, procurar, procurando }: { v: VideoAviso; procurar: (
   );
 }
 
-function CartaoVideo({ v, clienteId }: { v: VideoAviso; clienteId: string }) {
+type PropsVideo = { v: VideoAviso; clienteId: string; recado: Recado | null; aoRecado: AoRecado };
+
+function CartaoVideo({ v, clienteId, recado, aoRecado }: PropsVideo) {
   const recarregar = useRecarregar();
-  const { procurar, procurando, aviso: avisoProcura } = useProcurar(clienteId, v.video_id);
+  const { procurar, procurando } = useProcurar(clienteId, v.video_id, aoRecado);
+  const cartao = useRef<HTMLLIElement>(null);
+  // acabou de mudar de seção (achou gente, ou preparou todos): traz para a vista
+  const [chegou] = useState(!!recado);
+  useEffect(() => { if (chegou) cartao.current?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [chegou]);
   const [todas, setTodas] = useState(false);
   const [tirando, setTirando] = useState<string | null>(null);
   const [andamento, setAndamento] = useState<{ feitos: number; total: number } | null>(null);
-  const [aviso, setAviso] = useState<{ ok: boolean; texto: string; fila: boolean } | null>(null);
+  const setAviso = (r: Recado | null) => aoRecado(v.video_id, r);
   const abertas = v.pessoas.filter((p) => p.estado === "sugerido");
   const visiveis = todas ? abertas : abertas.slice(0, MOSTRAR);
   const preparados = contarPreparados(v.pessoas);
@@ -116,7 +127,7 @@ function CartaoVideo({ v, clienteId }: { v: VideoAviso; clienteId: string }) {
   }
 
   return (
-    <li className="cartao space-y-3 p-4">
+    <li ref={cartao} className="cartao space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <a href={LINK_VIDEO(v.video_id)} target="_blank" rel="noreferrer" className="font-semibold hover:underline">{v.titulo} <ExternalLink size={12} className="inline" /></a>
@@ -128,7 +139,6 @@ function CartaoVideo({ v, clienteId }: { v: VideoAviso; clienteId: string }) {
         <BotaoProcurar v={v} procurar={procurar} procurando={procurando} />
       </div>
       {v.avisos_falhou && v.avisos_msg && <p className="rounded-lg bg-zinc-100 px-3 py-2 text-sm">A última procura falhou: {v.avisos_msg}</p>}
-      {avisoProcura && !v.avisos_falhou && <p className="rounded-lg bg-zinc-100 px-3 py-2 text-sm">{avisoProcura}</p>}
 
       {abertas.length > 0 && (
         <>
@@ -166,23 +176,23 @@ function CartaoVideo({ v, clienteId }: { v: VideoAviso; clienteId: string }) {
           </div>
         </>
       )}
-      {aviso && (
-        <p className={`rounded-lg px-3 py-2 text-sm ${aviso.ok ? "bg-teal-50 text-teal-900" : "bg-zinc-100 text-zinc-900"}`}>
-          {aviso.texto} {aviso.fila && <Link href="/youtube?aba=fila&f=aviso" className="underline">Revisar os avisos</Link>}
+      {recado && !(v.avisos_falhou && recado.texto === v.avisos_msg) && (
+        <p role="status" className={`rounded-lg px-3 py-2 text-sm ${recado.ok ? "bg-teal-50 text-teal-900" : "bg-zinc-100 text-zinc-900"}`}>
+          {recado.texto} {recado.fila && <Link href="/youtube?aba=fila&f=aviso" className="underline">Revisar os avisos</Link>}
         </p>
       )}
     </li>
   );
 }
 
-function LinhaVideo({ v, clienteId }: { v: VideoAviso; clienteId: string }) {
-  const { procurar, procurando, aviso } = useProcurar(clienteId, v.video_id);
+function LinhaVideo({ v, clienteId, recado, aoRecado }: PropsVideo) {
+  const { procurar, procurando } = useProcurar(clienteId, v.video_id, aoRecado);
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
       <div className="min-w-0 flex-1">
         <a href={LINK_VIDEO(v.video_id)} target="_blank" rel="noreferrer" className="hover:underline">{v.titulo}</a>
         <div className="text-xs text-zinc-500">
-          {v.publicado_em ? dataHora(v.publicado_em) : ""} · {aviso ?? (v.avisos_em ? v.avisos_msg : "ainda não procurei")}
+          {v.publicado_em ? dataHora(v.publicado_em) : ""} · {recado?.texto ?? (v.avisos_em ? v.avisos_msg : "ainda não procurei")}
         </div>
       </div>
       <BotaoProcurar v={v} procurar={procurar} procurando={procurando} />
@@ -191,6 +201,9 @@ function LinhaVideo({ v, clienteId }: { v: VideoAviso; clienteId: string }) {
 }
 
 export default function Avisos({ clienteId, videos, cortou }: { clienteId: string; videos: VideoAviso[]; cortou: boolean }) {
+  const [recados, setRecados] = useState<Record<string, Recado | null>>({});
+  const props = (v: VideoAviso): PropsVideo => ({ v, clienteId, recado: recados[v.video_id] ?? null, aoRecado: (id, r) => setRecados((x) => ({ ...x, [id]: r })) });
+  const cartao = (v: VideoAviso) => <CartaoVideo key={v.video_id} {...props(v)} />;
   // com gente para avisar, já avisados ou com erro: cartão; o resto, uma linha
   const comGente = videos.filter((v) => v.pessoas.some((p) => p.estado === "sugerido") || v.avisos_falhou);
   const avisados = videos.filter((v) => !comGente.includes(v) && v.pessoas.length > 0);
@@ -209,17 +222,17 @@ export default function Avisos({ clienteId, videos, cortou }: { clienteId: strin
       {comGente.length === 0 && (
         <p className="cartao p-5 text-sm text-zinc-500">Ninguém para avisar agora. Vídeo novo aparece aqui depois de &quot;Varrer agora&quot;.</p>
       )}
-      {comGente.length > 0 && <ul className="space-y-3">{comGente.map((v) => <CartaoVideo key={v.video_id} v={v} clienteId={clienteId} />)}</ul>}
+      {comGente.length > 0 && <ul className="space-y-3">{comGente.map(cartao)}</ul>}
       {avisados.length > 0 && (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-zinc-500">Já preparados</h2>
-          <ul className="space-y-3">{avisados.map((v) => <CartaoVideo key={v.video_id} v={v} clienteId={clienteId} />)}</ul>
+          <ul className="space-y-3">{avisados.map(cartao)}</ul>
         </section>
       )}
       {outros.length > 0 && (
         <details className="cartao">
           <summary className="cursor-pointer p-4 text-sm font-medium">Outros vídeos dos últimos 30 dias ({outros.length})</summary>
-          <ul className="divide-y divide-zinc-100 border-t border-zinc-100">{outros.map((v) => <LinhaVideo key={v.video_id} v={v} clienteId={clienteId} />)}</ul>
+          <ul className="divide-y divide-zinc-100 border-t border-zinc-100">{outros.map((v) => <LinhaVideo key={v.video_id} {...props(v)} />)}</ul>
         </details>
       )}
     </div>
