@@ -215,6 +215,16 @@ export async function descartarPauta(pautaId: string): Promise<Resultado> {
   return { ok: true, msg: "Pauta descartada." };
 }
 
+/** Vídeo novo avisa quem perguntou (0023): tirar da lista quem não faz sentido
+ *  avisar. Quem sai não volta a ser sugerido para o mesmo vídeo. */
+export async function tirarAvisos(ids: string[]): Promise<Resultado> {
+  const supabase = await supabaseServidor();
+  const { data, error } = await supabase.rpc("tirar_avisos", { p_avisos: ids });
+  if (error) return { ok: false, msg: error.message };
+  revalidatePath("/youtube");
+  return { ok: true, msg: `${data} fora da lista.` };
+}
+
 /** LGPD: a pessoa pediu para apagar os dados. Só o administrador do cliente;
  *  a função faz tudo de uma vez e bloqueia novas leituras (anonimizar_lead, 0018). */
 export async function anonimizarLead(leadId: string): Promise<Resultado> {

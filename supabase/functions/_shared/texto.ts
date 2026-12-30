@@ -285,3 +285,52 @@ export function videosParecidos(texto: string, catalogo: VideoCatalogo[], exclui
     .slice(0, n)
     .map((x) => x.v);
 }
+
+// ── vídeo novo avisa quem perguntou (30/12/26) ─────────────────────────
+// O contrário de videosParecidos: dado o vídeo, que comentários antigos falam
+// do assunto dele? Também sem IA e só para reduzir a lista: a IA lê os
+// escolhidos e confirma quem perguntou mesmo aquilo. Por isso aqui sobra gente
+// de propósito; o que ficar de fora a IA nem vê.
+
+/** As primeiras letras da palavra: "caminhada", "caminhar" e "caminho" contam
+ *  como a mesma (no comentário a pessoa usa o verbo; no título, o nome). */
+const radical = (p: string) => p.slice(0, 6);
+const radicais = (texto: string) => new Set([...palavrasChave(texto)].map(radical));
+
+export function perguntasParecidas<T extends { texto: string; resumo: string | null }>(
+  video: { titulo: string; descricao: string }, comentarios: T[], n = 100,
+): T[] {
+  if (!comentarios.length) return [];
+  // o resumo da IA ajuda com comentário em outra língua ou com erro de escrita
+  const doc = comentarios.map((c) => ({ c, tem: radicais(`${c.texto} ${c.resumo ?? ""}`) }));
+  const df = new Map<string, number>();
+  for (const d of doc) for (const p of d.tem) df.set(p, (df.get(p) ?? 0) + 1);
+  const idf = (p: string) => Math.log((comentarios.length + 1) / ((df.get(p) ?? 0) + 0.5));
+  const titulo = radicais(video.titulo);
+  const descricao = radicais(video.descricao);
+  return doc
+    .map(({ c, tem }) => {
+      let nota = 0;
+      let noTitulo = false;
+      for (const p of tem) {
+        if (titulo.has(p)) { nota += idf(p); noTitulo = true; }
+        else if (descricao.has(p)) nota += 0.3 * idf(p);
+      }
+      return { c, nota: noTitulo ? nota : 0 };
+    })
+    .filter((x) => x.nota >= 1.5)
+    .sort((a, b) => b.nota - a.nota)
+    .slice(0, n)
+    .map((x) => x.c);
+}
+
+/** O aviso só faz sentido se disser qual é o vídeo: pelo menos metade das
+ *  palavras do título tem de estar no texto (a IA pode encurtar o título
+ *  tirando nome do médico, emoji e número do episódio). */
+export function citaTitulo(texto: string, titulo: string): boolean {
+  const doTitulo = palavrasChave(titulo);
+  // título só de palavras curtas: tem de estar escrito como é
+  if (!doTitulo.size) return texto.toLowerCase().includes(titulo.trim().toLowerCase());
+  const noTexto = palavrasChave(texto);
+  return [...doTitulo].filter((p) => noTexto.has(p)).length >= doTitulo.size / 2;
+}

@@ -77,6 +77,10 @@ export type Comentario = {
   lead_id: string | null;
   /** barra verde na fila: o médico revisou ou mandou da busca (0021) */
   revisada_em?: string | null;
+  /** a resposta avisa deste vídeo novo (0023) */
+  aviso_video_id?: string | null;
+  /** aviso a quem já tinha resposta: o comentário original */
+  aviso_de?: string | null;
 };
 
 export type Lead = {
@@ -123,6 +127,8 @@ export type Resumo = {
   leads: number;
   cota_hoje: number;
   edicoes_novas: number;
+  /** pessoas que perguntaram o que um vídeo novo responde (0023) */
+  avisos: number;
 };
 
 export type SellerConfig = {

@@ -137,6 +137,7 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
             <Porcentagens c={c} />
             {c.categoria && <span className="text-xs text-zinc-500">{ROTULO_CATEGORIA[c.categoria] ?? c.categoria}</span>}
             {c.conversa_de && <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-xs font-semibold text-white">continuação da conversa</span>}
+            {c.aviso_video_id && <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-xs font-semibold text-white">aviso de vídeo novo</span>}
             {c.procedimentos.map((p) => <span key={p} className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-700">{p}</span>)}
             {codigo && c.lead_id && <Link href={`/youtube/leads/${c.lead_id}`} className="text-xs text-zinc-500 underline">lead {codigo}</Link>}
             {revisada && <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><CheckCircle2 size={12} /> revisada</span>}
@@ -148,7 +149,14 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
           <div className="text-xs text-zinc-400">
             {dataHora(c.publicado_em)} · <a href={LINK_VIDEO(c.video_id, c.comentario_id)} target="_blank" rel="noreferrer" className="hover:underline">{c.video_titulo ?? "vídeo"} <ExternalLink size={10} className="inline" /></a>
           </div>
-          {conversa && (
+          {/* aviso a quem já tinha resposta (0023): o que você escreveu antes */}
+          {conversa && c.aviso_de && (
+            <details className="mt-2 rounded-lg bg-zinc-50 p-2 text-xs text-zinc-600">
+              <summary className="cursor-pointer">Você já respondeu esta pergunta</summary>
+              <p className="mt-1 whitespace-pre-line">{conversa.resposta ?? "(não achei o texto da resposta anterior)"}</p>
+            </details>
+          )}
+          {conversa && !c.aviso_de && (
             <details className="mt-2 rounded-lg bg-zinc-50 p-2 text-xs text-zinc-600">
               <summary className="cursor-pointer">Conversa até aqui</summary>
               <p className="mt-1 whitespace-pre-line"><b>Comentário:</b> {conversa.comentario}</p>
@@ -177,11 +185,11 @@ function Cartao({ c, codigo, canal, clienteId, conversa, videoIndicado, semConfi
         <div className="text-xs text-zinc-400">{texto.length} caracteres{salvandoSozinho ? " · salvando e marcando como revisada…" : ""}</div>
         {c.video_sugerido && (
           <p className="mt-1 text-xs text-zinc-600">
-            A IA indicou o vídeo do canal{" "}
+            {c.aviso_video_id ? "Aviso do vídeo novo" : "A IA indicou o vídeo do canal"}{" "}
             <a href={LINK_VIDEO(c.video_sugerido)} target="_blank" rel="noreferrer" className="underline">
               {videoIndicado ?? c.video_sugerido} <ExternalLink size={10} className="inline" />
             </a>{" "}
-            — confira se responde à dúvida antes de publicar.
+            {c.aviso_video_id ? "— o texto precisa citar o título; confira se responde ao que a pessoa perguntou." : "— confira se responde à dúvida antes de publicar."}
           </p>
         )}
       </div>
@@ -336,7 +344,7 @@ export default function Fila({ comentarios, codigos, canal, clienteId, conversas
       <ul className="space-y-3">
         {comentarios.map((c) => (
           <Cartao key={c.id + (c.rascunho ?? "")} c={c} codigo={c.lead_id ? codigos[c.lead_id] ?? null : null} canal={canal} clienteId={clienteId}
-            conversa={c.conversa_de ? conversas[c.conversa_de] ?? null : null}
+            conversa={c.conversa_de || c.aviso_de ? conversas[(c.conversa_de ?? c.aviso_de)!] ?? null : null}
             videoIndicado={c.video_sugerido ? titulosVideos[c.video_sugerido] ?? null : null} semConfirmar={semConfirmar} selecionado={marcados.has(c.id)} travado={andando}
             aoSelecionar={(sim) => marcar(c.id, sim)} aoMudarTexto={(t) => { textos.current[c.id] = t; }} />
         ))}

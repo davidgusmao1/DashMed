@@ -15,6 +15,7 @@ const PASSO: Record<string, string> = {
   triar: "a IA está triando os comentários",
   redigir: "a IA está escrevendo as respostas",
   estimar: "a IA está calculando as porcentagens dos comentários já triados",
+  avisos: "procurando quem já tinha perguntado o que os vídeos novos respondem",
 };
 
 export default function Varrer({ clienteId, v, podeVarrer }: { clienteId: string; v: Varredura | null; podeVarrer: boolean }) {

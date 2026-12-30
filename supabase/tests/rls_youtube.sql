@@ -462,5 +462,130 @@ exception when insufficient_privilege then insert into resultado values ('sessã
 end $$;
 reset role;
 
+-- ── 5. vídeo novo avisa quem perguntou (0023) ──
+insert into yt_videos (cliente_id, video_id, titulo, publicado_em, deleted_at) values
+  ('00000000-0000-4000-8000-0000000000c2', 'v20', 'Prótese de quadril: quando posso voltar a andar de moto?', now(), null),
+  ('00000000-0000-4000-8000-0000000000c2', 'v21', 'Vídeo que saiu do canal', now(), now()),
+  ('00000000-0000-4000-8000-0000000000c2', 'v22', 'Outro vídeo novo', now(), null);
+insert into yt_comentarios (id, cliente_id, canal_id, thread_id, comentario_id, video_id, autor_nome, autor_canal_id, texto, publicado_em,
+                            triagem, probabilidade, categoria, resposta, rascunho, publicada_em, revisada_em) values
+  ('00000000-0000-4000-8000-000000000f01', '00000000-0000-4000-8000-0000000000c2', 'UCteste', 'av1', 'ac1', 'v1', 'Nina', 'UCnina',
+   'Quando posso andar de moto?', now() - interval '40 days', 'feita', 30, 'duvida_geral', 'nenhuma', null, null, null),
+  ('00000000-0000-4000-8000-000000000f02', '00000000-0000-4000-8000-0000000000c2', 'UCteste', 'av2', 'ac2', 'v1', 'Otto', 'UCotto',
+   'Moto depois da prótese, pode?', now() - interval '40 days', 'feita', 50, 'pos_operatorio', 'publicada', 'Oi, Otto! Depende da avaliação.', now() - interval '35 days', null),
+  ('00000000-0000-4000-8000-000000000f03', '00000000-0000-4000-8000-0000000000c2', 'UCteste', 'av3', 'ac3', 'v1', 'Pia', 'UCpia',
+   'E moto?', now() - interval '40 days', 'feita', 50, 'pos_operatorio', 'rascunho', 'Oi, Pia! Texto que o médico revisou.', null, now()),
+  ('00000000-0000-4000-8000-000000000f04', '00000000-0000-4000-8000-0000000000c2', 'UCteste', 'av4', 'ac4', 'v1', 'Rui', 'UCrui',
+   'Volto a andar de moto quando?', now() - interval '40 days', 'feita', 50, 'pos_operatorio', 'publicada', 'Oi, Rui!', now() - interval '2 days', null),
+  ('00000000-0000-4000-8000-000000000f05', '00000000-0000-4000-8000-0000000000c2', 'UCteste', 'av5', 'ac5', 'v1', 'Sol', 'UCsol',
+   'Moto?', now() - interval '40 days', 'feita', 50, 'pos_operatorio', 'ignorada', null, null, null);
+insert into yt_avisos (id, cliente_id, video_id, comentario, pessoa_hash, porque)
+  select x.id::uuid, '00000000-0000-4000-8000-0000000000c2', x.video, x.com::uuid, hash_autor_youtube('00000000-0000-4000-8000-0000000000c2', x.canal), 'quer saber da moto'
+  from (values ('00000000-0000-4000-8000-000000000a11', 'v20', '00000000-0000-4000-8000-000000000f01', 'UCnina'),
+               ('00000000-0000-4000-8000-000000000a12', 'v20', '00000000-0000-4000-8000-000000000f02', 'UCotto'),
+               ('00000000-0000-4000-8000-000000000a13', 'v20', '00000000-0000-4000-8000-000000000f03', 'UCpia'),
+               ('00000000-0000-4000-8000-000000000a14', 'v20', '00000000-0000-4000-8000-000000000f04', 'UCrui'),
+               ('00000000-0000-4000-8000-000000000a15', 'v20', '00000000-0000-4000-8000-000000000f05', 'UCsol'),
+               ('00000000-0000-4000-8000-000000000a16', 'v21', '00000000-0000-4000-8000-000000000f01', 'UCnina'),
+               ('00000000-0000-4000-8000-000000000a17', 'v22', '00000000-0000-4000-8000-000000000f02', 'UCotto')) x(id, video, com, canal);
+do $$ begin
+  insert into yt_avisos (cliente_id, video_id, comentario, pessoa_hash) values ('00000000-0000-4000-8000-0000000000c2', 'v20', '00000000-0000-4000-8000-000000000f01',
+    hash_autor_youtube('00000000-0000-4000-8000-0000000000c2', 'UCnina'));
+  insert into resultado values ('aviso: a mesma pessoa duas vezes no mesmo vídeo é recusada', false, 'entrou');
+exception when unique_violation then insert into resultado values ('aviso: a mesma pessoa duas vezes no mesmo vídeo é recusada', true, '');
+end $$;
+
+create temp table prep (nome text, r jsonb) on commit drop;
+insert into prep select 'um', preparar_avisos('00000000-0000-4000-8000-0000000000c2', array(select id from yt_avisos where cliente_id = '00000000-0000-4000-8000-0000000000c2' and video_id = 'v20'));
+insert into resultado select 'aviso: prepara 2 e devolve o motivo dos outros 3', jsonb_array_length(r->'linhas') = 2 and jsonb_array_length(r->'pulados') = 3, r::text from prep where nome = 'um';
+insert into resultado select 'aviso: quem não tinha resposta usa o próprio comentário', a.resposta_id = c.id and c.resposta = 'redigir' and c.aviso_video_id = 'v20' and c.aviso_de is null and c.lead_id is not null, c.resposta
+  from yt_avisos a join yt_comentarios c on c.id = '00000000-0000-4000-8000-000000000f01' where a.id = '00000000-0000-4000-8000-000000000a11';
+insert into resultado select 'aviso: quem já foi respondido ganha uma linha própria', c.aviso_de = '00000000-0000-4000-8000-000000000f02' and c.resposta = 'redigir' and c.aviso_video_id = 'v20'
+    and c.comentario_id = 'ac2' and c.conversa_de is null and c.lead_id is not null, c.thread_id
+  from yt_avisos a join yt_comentarios c on c.id = a.resposta_id where a.id = '00000000-0000-4000-8000-000000000a12';
+insert into resultado select 'aviso: a resposta antiga fica intacta', resposta = 'publicada' and rascunho = 'Oi, Otto! Depende da avaliação.' and aviso_video_id is null, resposta
+  from yt_comentarios where id = '00000000-0000-4000-8000-000000000f02';
+insert into resultado select 'aviso: não troca a resposta que o médico revisou', c.rascunho = 'Oi, Pia! Texto que o médico revisou.' and c.revisada_em is not null and a.estado = 'sugerido' and a.msg like 'Você já revisou%', coalesce(a.msg, '')
+  from yt_avisos a join yt_comentarios c on c.id = a.comentario where a.id = '00000000-0000-4000-8000-000000000a13';
+insert into resultado select 'aviso: respondido há menos de 7 dias espera', estado = 'sugerido' and msg like '%menos de 7 dias%', coalesce(msg, '') from yt_avisos where id = '00000000-0000-4000-8000-000000000a14';
+insert into resultado select 'aviso: comentário que o médico ignorou fica de fora', estado = 'sugerido' and msg like 'Você ignorou%', coalesce(msg, '') from yt_avisos where id = '00000000-0000-4000-8000-000000000a15';
+insert into prep select 'de novo', preparar_avisos('00000000-0000-4000-8000-0000000000c2', array['00000000-0000-4000-8000-000000000a11', '00000000-0000-4000-8000-000000000a12']::uuid[]);
+insert into resultado select 'aviso: clicar duas vezes não prepara de novo', jsonb_array_length(r->'linhas') = 0, r::text from prep where nome = 'de novo';
+insert into prep select 'saiu', preparar_avisos('00000000-0000-4000-8000-0000000000c2', array['00000000-0000-4000-8000-000000000a16']::uuid[]);
+insert into resultado select 'aviso: vídeo que saiu do canal não é avisado', r->'pulados'->0->>'msg' like 'O vídeo não está%', r::text from prep where nome = 'saiu';
+insert into prep select 'dois vídeos', preparar_avisos('00000000-0000-4000-8000-0000000000c2', array['00000000-0000-4000-8000-000000000a17']::uuid[]);
+insert into resultado select 'aviso: uma resposta por vez para a mesma pessoa', r->'pulados'->0->>'msg' like 'Já há outra resposta%', r::text from prep where nome = 'dois vídeos';
+insert into prep select 'outro cliente', preparar_avisos('00000000-0000-4000-8000-0000000000c1', array['00000000-0000-4000-8000-000000000a17']::uuid[]);
+insert into resultado select 'aviso: não prepara aviso de outro cliente', jsonb_array_length(r->'linhas') = 0 and jsonb_array_length(r->'pulados') = 0, r::text from prep where nome = 'outro cliente';
+
+-- publicado o aviso: a resposta entra no histórico, o comentário não se repete
+update yt_comentarios set resposta = 'publicada', rascunho = 'Oi, Otto! Gravei um vídeo sobre isso.', publicada_em = now() where aviso_de = '00000000-0000-4000-8000-000000000f02';
+select ligar_lead_ao_comentario(id) from yt_comentarios where aviso_de = '00000000-0000-4000-8000-000000000f02';
+insert into resultado select 'aviso: histórico do lead tem 1 comentário e 2 respostas', count(*) filter (where tipo = 'comentario') = 1 and count(*) filter (where tipo = 'resposta') = 2,
+  string_agg(tipo, ',') from lead_eventos where lead_id = (select lead_id from yt_comentarios where id = '00000000-0000-4000-8000-000000000f02');
+
+-- o vigia tira do limbo o aviso que a IA não escreveu
+insert into yt_comentarios (id, cliente_id, canal_id, thread_id, comentario_id, video_id, autor_nome, autor_canal_id, texto, publicado_em, triagem, resposta, aviso_video_id, atualizado_em)
+  values ('00000000-0000-4000-8000-000000000f06', '00000000-0000-4000-8000-0000000000c2', 'UCteste', 'av6', 'ac6', 'v1', 'Tom', 'UCtom', 'Moto?', now(), 'feita', 'redigir', 'v20', now() - interval '20 minutes');
+select vigiar();
+insert into resultado select 'vigia: aviso parado vai para a fila com o motivo', resposta = 'falhou' and resposta_msg like 'A IA parou%', resposta from yt_comentarios where id = '00000000-0000-4000-8000-000000000f06';
+insert into resultado select 'vigia: aviso recém-preparado fica como está', resposta = 'redigir', resposta from yt_comentarios where id = '00000000-0000-4000-8000-000000000f01';
+insert into resultado select 'vigia: registra o aviso parado', count(*) = 1, count(*)::text from achados where regra = 'youtube_aviso_parado' and alvo_id = '00000000-0000-4000-8000-000000000f06';
+
+-- quem é de fora
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-00000000dead","role":"authenticated"}';
+insert into resultado select 'fora vê 0 avisos', count(*) = 0, count(*)::text from yt_avisos where cliente_id = '00000000-0000-4000-8000-0000000000c2';
+do $$ begin
+  perform tirar_avisos(array['00000000-0000-4000-8000-000000000a15']::uuid[]);
+  insert into resultado values ('fora não tira aviso', false, 'tirou');
+exception when others then insert into resultado values ('fora não tira aviso', sqlstate = 'P0002', sqlerrm);
+end $$;
+
+-- a equipe
+set local request.jwt.claims = '{"sub":":plataforma","role":"authenticated"}';
+insert into resultado select 'plataforma vê os avisos', count(*) = 7, count(*)::text from yt_avisos where cliente_id = '00000000-0000-4000-8000-0000000000c2';
+insert into resultado select 'plataforma tira quem não faz sentido', tirar_avisos(array['00000000-0000-4000-8000-000000000a15']::uuid[]) = 1, '';
+insert into resultado select 'quem foi tirado some da lista', count(*) = 0, count(*)::text from yt_avisos where id = '00000000-0000-4000-8000-000000000a15';
+do $$ begin
+  perform tirar_avisos(array['00000000-0000-4000-8000-000000000a11']::uuid[]);
+  insert into resultado values ('aviso já preparado não sai pela lista', false, 'tirou');
+exception when others then insert into resultado values ('aviso já preparado não sai pela lista', sqlstate = 'P0002', sqlerrm);
+end $$;
+do $$ begin
+  update yt_avisos set estado = 'preparado' where id = '00000000-0000-4000-8000-000000000a13';
+  insert into resultado values ('sessão não escreve em yt_avisos', false, 'escreveu');
+exception when insufficient_privilege then insert into resultado values ('sessão não escreve em yt_avisos', true, sqlerrm);
+end $$;
+do $$ begin
+  update yt_comentarios set aviso_video_id = 'v20' where id = '00000000-0000-4000-8000-000000000f03';
+  insert into resultado values ('sessão não marca aviso no comentário', false, 'marcou');
+exception when insufficient_privilege then insert into resultado values ('sessão não marca aviso no comentário', true, sqlerrm);
+end $$;
+do $$ begin
+  perform preparar_avisos('00000000-0000-4000-8000-0000000000c2', array['00000000-0000-4000-8000-000000000a13']::uuid[]);
+  insert into resultado values ('sessão não prepara pela função do robô', false, 'preparou');
+exception when insufficient_privilege then insert into resultado values ('sessão não prepara pela função do robô', true, sqlerrm);
+end $$;
+insert into resultado select 'resumo conta os avisos esperando', (r->>'avisos')::int = 4, r->>'avisos' from (select resumo_youtube('00000000-0000-4000-8000-0000000000c2') r) x;
+insert into resultado select 'resumo e funil não contam a linha do aviso como comentário',
+    (resumo_youtube('00000000-0000-4000-8000-0000000000c2')->>'comentarios')::int = n and (funil_youtube('00000000-0000-4000-8000-0000000000c2')->'totais'->>'comentarios')::int = n, n::text
+  from (select count(*)::int n from yt_comentarios where cliente_id = '00000000-0000-4000-8000-0000000000c2' and aviso_de is null) x;
+insert into resultado select 'busca não repete o comentário do aviso', (r->>'total')::int = 1, r->>'total'
+  from (select buscar_comentarios('00000000-0000-4000-8000-0000000000c2', '{"autor":"Otto"}', 50, 0) r) x;
+insert into resultado select 'anonimizar aceita o lead que recebeu aviso', (anonimizar_lead(lead_id)->>'comentarios')::int = 2, '' from yt_comentarios where id = '00000000-0000-4000-8000-000000000f02';
+insert into resultado select 'LGPD: avisos da pessoa somem da lista', count(*) = 0, count(*)::text from yt_avisos where comentario = '00000000-0000-4000-8000-000000000f02';
+reset role;
+insert into resultado select 'LGPD: o que ela perguntou sai do aviso', bool_and(porque = '' and deleted_at is not null), count(*)::text from yt_avisos where comentario = '00000000-0000-4000-8000-000000000f02';
+insert into resultado select 'LGPD: o texto do aviso sai junto', texto like '[comentário anonimizado%' and rascunho = '[anonimizado]' and autor_canal_id is null, texto
+  from yt_comentarios where aviso_de = '00000000-0000-4000-8000-000000000f02';
+set local role anon;
+do $$ begin
+  perform 1 from yt_avisos limit 1;
+  insert into resultado values ('anon não lê avisos', false, 'leu');
+exception when insufficient_privilege then insert into resultado values ('anon não lê avisos', true, sqlerrm);
+end $$;
+reset role;
+
 select teste, ok, left(detalhe, 70) as detalhe from resultado order by ok, teste;
 rollback;

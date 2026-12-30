@@ -2,7 +2,7 @@
 //   deno run --allow-read supabase/tests/youtube.ts
 import { calendarioDaBusca, limparFiltro, planoNoYoutube } from "../functions/_shared/busca-regras.ts";
 import { etiquetasDoFiltro, filtroSoPalavras, lerFiltroDaUrl, normalizarFiltro, pedacosRealcados, regexDeRealce, semCriterio } from "../../src/lib/busca-youtube.ts";
-import { editouDeVerdade, garantirCodigo, mensagensDepoisDoCanal, palavrasChave, problemaNaResposta, telefonesDoTexto, telefonesInventados, temLink, videosParecidos } from "../functions/_shared/texto.ts";
+import { citaTitulo, editouDeVerdade, garantirCodigo, mensagensDepoisDoCanal, palavrasChave, perguntasParecidas, problemaNaResposta, telefonesDoTexto, telefonesInventados, temLink, videosParecidos } from "../functions/_shared/texto.ts";
 
 let falhas = 0;
 function confere(nome: string, ok: boolean, detalhe = "") {
@@ -141,6 +141,32 @@ confere("catálogo vazio não quebra", videosParecidos("qualquer coisa", [], nul
   confere("YouTube: tira o *, curto e longo demais", c.termos[0] === "infiltr" && c.termos.length === 2 && c.termos[1].length === 40 && c.cortados === 0, JSON.stringify(c));
   confere("YouTube: corte avisado", planoNoYoutube({ grupos: [{ termos: ["aa", "bb", "cc"] }] }, 2).cortados === 1);
   confere("YouTube: sem palavra nem data, plano vazio", planoNoYoutube({ consulta_min: 70 }).termos.length === 0 && planoNoYoutube({}).de === null);
+}
+
+// vídeo novo avisa quem perguntou (30/12/26)
+{
+  const moto = { titulo: "Prótese de quadril: quando posso voltar a andar de moto?", descricao: "Piloto há anos e vou operar." };
+  const perguntas = [
+    { id: "a", texto: "Doutor, depois da prótese dá para andar de motocicleta?", resumo: null },
+    { id: "b", texto: "Can I ride again after surgery?", resumo: "Quer saber se pode andar de moto depois da prótese" },
+    { id: "c", texto: "Qual o valor da consulta?", resumo: null },
+    { id: "d", texto: "Meu joelho estala ao subir escada", resumo: null },
+    ...Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, texto: "Operei a prótese de quadril e sinto dor", resumo: null })),
+  ];
+  const ids = perguntasParecidas(moto, perguntas, 5).map((x) => x.id);
+  confere("aviso: acha quem perguntou, pela palavra rara", ids.includes("a") && ids.includes("b"), ids.join(","));
+  confere("aviso: quem falou de outra coisa fica de fora", !ids.includes("c") && !ids.includes("d"), ids.join(","));
+  confere("aviso: respeita o limite", perguntasParecidas(moto, perguntas, 1).length === 1);
+  const caminhar = perguntasParecidas({ titulo: "Dor no quadril depois da caminhada: gelo ou calor?", descricao: "" }, [
+    { id: "x", texto: "Posso caminhar todo dia?", resumo: null }, { id: "y", texto: "Quanto custa?", resumo: null },
+    { id: "z", texto: "Atende convênio?", resumo: null }, { id: "w", texto: "Onde fica o consultório?", resumo: null },
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `n${i}`, texto: "Tenho artrose no joelho", resumo: null }))], 5);
+  confere("aviso: verbo e nome contam como a mesma palavra", caminhar.map((x) => x.id).join() === "x", caminhar.map((x) => x.id).join());
+  confere("aviso: só a descrição não basta", perguntasParecidas({ titulo: "Novidades", descricao: "moto" }, [{ texto: "ando de moto", resumo: null }, { texto: "oi", resumo: null }, { texto: "olá", resumo: null }, { texto: "bom", resumo: null }, { texto: "sim", resumo: null }], 5).length === 0);
+  confere("aviso: sem comentários não quebra", perguntasParecidas(moto, [], 5).length === 0);
+  confere("aviso: cita o título", citaTitulo('Gravei um vídeo sobre isso: "Prótese de quadril: quando posso voltar a andar de moto?".', moto.titulo));
+  confere("aviso: título encurtado passa", citaTitulo('Gravei "Dor no quadril ou na coluna: como saber?".', "🔴 Dor no quadril ou na coluna: como saber? | Dr. David Gusmão"));
+  confere("aviso: sem o título é pego", !citaTitulo("Oi, Maria! Gravei um vídeo sobre a sua dúvida. Está aqui no canal.", moto.titulo));
 }
 
 if (falhas) {

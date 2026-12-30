@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CalendarClock, MessageCircleReply, Siren, Target, TriangleAlert } from "lucide-react";
+import { BellRing, CalendarClock, MessageCircleReply, Siren, Target, TriangleAlert } from "lucide-react";
 import { useDados } from "@/lib/dados";
 import { supabase } from "@/lib/supabase/client";
 
@@ -17,7 +17,7 @@ async function carregar(clienteId: string) {
 
   const fila = () => supabase.from("yt_comentarios").select("id", { count: "exact", head: true })
     .eq("cliente_id", clienteId).in("resposta", ["rascunho", "falhou"]).is("deleted_at", null);
-  const [urgentes, altaChance, conversas, problemas, atrasados, varredura] = await Promise.all([
+  const [urgentes, altaChance, conversas, problemas, atrasados, varredura, avisos] = await Promise.all([
     fila().eq("urgente", true),
     fila().gte("probabilidade", 80),
     fila().not("conversa_de", "is", null),
@@ -25,19 +25,22 @@ async function carregar(clienteId: string) {
     supabase.from("leads").select("id", { count: "exact", head: true }).eq("cliente_id", clienteId).is("deleted_at", null)
       .lte("proximo_passo_em", hojeSP()).not("etapa", "in", "(perdido,tratamento)"),
     supabase.from("yt_varreduras").select("estado, msg").eq("cliente_id", clienteId).maybeSingle(),
+    // vídeo novo que responde o que alguém já perguntou (0023)
+    supabase.from("yt_avisos").select("id", { count: "exact", head: true }).eq("cliente_id", clienteId).eq("estado", "sugerido").is("deleted_at", null),
   ]);
-  return { urgentes, altaChance, conversas, problemas, atrasados, varredura };
+  return { urgentes, altaChance, conversas, problemas, atrasados, varredura, avisos };
 }
 
 export default function AlertasYoutube({ clienteId }: { clienteId: string }) {
   const { dados } = useDados(() => carregar(clienteId), [clienteId]);
   if (!dados) return null;
-  const { urgentes, altaChance, conversas, problemas, atrasados, varredura } = dados;
-  const erroLeitura = [urgentes, altaChance, conversas, problemas, atrasados].find((r) => r.error)?.error;
+  const { urgentes, altaChance, conversas, problemas, atrasados, varredura, avisos } = dados;
+  const erroLeitura = [urgentes, altaChance, conversas, problemas, atrasados, avisos].find((r) => r.error)?.error;
 
   const itens = [
     { id: "urgentes", n: urgentes.count ?? 0, icone: Siren, texto: (n: number) => `${n} comentário(s) urgente(s) esperando resposta`, href: "/youtube?aba=fila&f=urgente" },
     { id: "conversas", n: conversas.count ?? 0, icone: MessageCircleReply, texto: (n: number) => `${n} pessoa(s) responderam à sua resposta`, href: "/youtube?aba=fila&f=conversa" },
+    { id: "avisos", n: avisos.count ?? 0, icone: BellRing, texto: (n: number) => `${n} pessoa(s) já tinham perguntado o que um vídeo novo seu responde`, href: "/youtube?aba=avisos" },
     { id: "alta", n: altaChance.count ?? 0, icone: Target, texto: (n: number) => `${n} resposta(s) com chance de 80% ou mais para revisar`, href: "/youtube?aba=fila" },
     { id: "atrasados", n: atrasados.count ?? 0, icone: CalendarClock, texto: (n: number) => `${n} lead(s) com o próximo passo para hoje ou atrasado`, href: "/youtube?aba=leads" },
     { id: "problemas", n: problemas.count ?? 0, icone: TriangleAlert, texto: (n: number) => `${n} resposta(s) com problema para publicar`, href: "/youtube?aba=fila" },

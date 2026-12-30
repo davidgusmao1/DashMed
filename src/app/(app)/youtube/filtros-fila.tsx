@@ -13,10 +13,12 @@ export type ContagemFila = {
   conversas: number;
   /** com a barra verde (0021) */
   revisadas: number;
+  /** avisos de vídeo novo (0023) */
+  avisos: number;
   procedimentos: [string, number][];
   videos: { id: string; titulo: string; n: number }[];
 };
-export type FiltroFila = { f: "" | "urgente" | "conversa" | "revisada"; proc: string; video: string; ordem: OrdemFila };
+export type FiltroFila = { f: "" | "urgente" | "conversa" | "revisada" | "aviso"; proc: string; video: string; ordem: OrdemFila };
 
 function url(filtro: FiltroFila) {
   const p = new URLSearchParams({ aba: "fila" });
@@ -34,6 +36,7 @@ export default function FiltrosFila({ contagem, filtro }: { contagem: ContagemFi
     ["urgente", "Urgentes", contagem.urgentes],
     ["conversa", "Continuação de conversa", contagem.conversas],
     ["revisada", "Revisadas", contagem.revisadas],
+    ["aviso", "Avisos de vídeo novo", contagem.avisos],
   ];
   const algum = filtro.f || filtro.proc || filtro.video;
 

@@ -6,7 +6,7 @@
 import { admin, carregarPerfil, Falha, perfilEmTexto } from "./base.ts";
 import { claudeDoCliente, pedirJson } from "./claude.ts";
 import { canalConectado, gastarCota, mensagensDaConversa, tokenDeAcesso } from "./youtube.ts";
-import { editouDeVerdade, garantirCodigo, LIMITE_RESPOSTA, problemaNaResposta, type VideoCatalogo, videosParecidos } from "./texto.ts";
+import { citaTitulo, editouDeVerdade, garantirCodigo, LIMITE_RESPOSTA, problemaNaResposta, type VideoCatalogo, videosParecidos } from "./texto.ts";
 
 export type Config = {
   automatico: boolean;
@@ -238,8 +238,10 @@ export type ParaRedigir = {
   /** continuação de conversa: a linha de topo e a conversa até aqui */
   conversa_de: string | null;
   conversa: string | null;
-  /** vídeos do canal que podem responder à dúvida (pré-seleção de videosParecidos) */
+  /** vídeos do canal que podem responder à dúvida (pré-seleção de videosParecidos); no aviso, só o vídeo novo */
   videos: VideoCatalogo[];
+  /** aviso de vídeo novo (0023): já tinha resposta? qual? */
+  aviso: { ja_respondida: boolean; resposta_anterior: string | null } | null;
 };
 
 const REGRAS_CFM = `Regras da Resolução CFM 2.336/2023 que toda resposta cumpre:
@@ -265,6 +267,7 @@ Cada resposta:
 - elogio ou agradecimento sem pergunta: agradeça em uma ou duas frases, sem oferta;
 - cada resposta é escrita para aquele comentário: não repita a mesma abertura nem o mesmo fechamento entre as respostas do lote;
 - quando o item trouxer VÍDEOS DO CANAL e um deles responder bem à dúvida da pessoa, indique UM, pelo título entre aspas, numa frase curta (ex.: 'Tenho um vídeo no canal sobre isso: "Título"'); encurte o título tirando o nome do médico, emojis e número de episódio; nunca ponha link; se nenhum servir de verdade, não indique (video = 0). Em continuação de conversa, só indique se a pessoa pediu mais informação;
+- quando o item trouxer AVISO DE VÍDEO NOVO, você está voltando a um comentário antigo porque gravou um vídeo sobre o que a pessoa perguntou. Lembre em poucas palavras o que ELA perguntou, diga que gravou um vídeo sobre isso, cite o título entre aspas e diga que está aqui no canal (ex.: 'Oi, Maria! Você me perguntou sobre andar de moto depois da prótese. Gravei um vídeo só sobre isso: "Título". Está aqui no canal.'). O título é obrigatório (video = 1); pode tirar dele só o nome do médico, emojis e número de episódio. Não conte o que o vídeo conclui: você só tem o título. Não peça desculpas pela demora nem diga há quanto tempo ela perguntou. Se disser JÁ RESPONDIDA, não repita a resposta anterior nem se apresente de novo; se disser AINDA SEM RESPOSTA, responda antes à pergunta em uma frase, em termos gerais. Termine com um convite de uma frase, com UMA opção de atendimento e o código;
 - quando o item trouxer CONVERSA ATÉ AQUI, é a continuação de uma conversa em que você já respondeu: responda só à NOVA MENSAGEM, sem se apresentar de novo e sem repetir a oferta inteira; retome só o que a pessoa pediu agora (por exemplo, o telefone de orçamento com o código).
 
 Opções de atendimento configuradas:
@@ -304,7 +307,8 @@ export async function redigir(clienteId: string, itens: ParaRedigir[], c: Config
     `c${i + 1} | ${x.codigo ? `código ${x.codigo}` : "SEM CÓDIGO (não peça código; se indicar telefone ou WhatsApp, peça para dizer que veio do YouTube)"} | vídeo: ${x.video_titulo ?? "?"} | autor: ${x.autor_nome}`,
     `triagem: ${x.categoria ?? "?"}${x.urgente ? " | URGENTE" : ""}${x.procedimentos.length ? ` | ${x.procedimentos.join(", ")}` : ""}${x.resumo ? ` | ${x.resumo}` : ""}`,
     x.conversa ? `CONVERSA ATÉ AQUI:\n${x.conversa}\nNOVA MENSAGEM (responda a esta): ${x.texto.slice(0, 2000)}` : `comentário: ${x.texto.slice(0, 2000)}`,
-    x.videos.length ? `VÍDEOS DO CANAL: ${x.videos.map((v, j) => `${j + 1}) "${v.titulo}"`).join(" | ")}` : null,
+    x.aviso ? `AVISO DE VÍDEO NOVO: "${x.videos[0]?.titulo ?? "?"}" | ${x.aviso.ja_respondida ? `JÁ RESPONDIDA${x.aviso.resposta_anterior ? `; você escreveu: ${x.aviso.resposta_anterior.replace(/\s+/g, " ").slice(0, 700)}` : " por você, direto no YouTube"}` : "AINDA SEM RESPOSTA"}` : null,
+    !x.aviso && x.videos.length ? `VÍDEOS DO CANAL: ${x.videos.map((v, j) => `${j + 1}) "${v.titulo}"`).join(" | ")}` : null,
   ].filter(Boolean).join("\n")).join("\n\n");
   const r = await pedirJson<{ respostas: { id: string; texto: string; video?: number }[] }>(claude, {
     sistema: sistemaResposta(c, perfilEmTexto(perfil), treinos),
@@ -318,8 +322,10 @@ export async function redigir(clienteId: string, itens: ParaRedigir[], c: Config
     const item = itens[i];
     if (!item) continue;
     const texto = garantirCodigo(String(x.texto ?? ""), item.codigo);
-    const video = item.videos[Number(x.video ?? 0) - 1] ?? null;
-    mapa.set(item.id, { texto, problema: problemaNaResposta(texto, configurados), video_id: video?.video_id ?? null });
+    // no aviso o vídeo é o novo, diga a IA o que disser; e o texto tem de citá-lo
+    const video = item.aviso ? item.videos[0] ?? null : item.videos[Number(x.video ?? 0) - 1] ?? null;
+    const semTitulo = item.aviso && !(video && citaTitulo(texto, video.titulo)) ? "O aviso não cita o título do vídeo novo. Clique em \"Refazer\" ou escreva o título." : null;
+    mapa.set(item.id, { texto, problema: problemaNaResposta(texto, configurados) ?? semTitulo, video_id: video?.video_id ?? null });
   }
   return mapa;
 }
@@ -363,7 +369,7 @@ export async function gravarRedacao(itens: ParaRedigir[], mapa: Map<string, Redi
 /** Os comentários a redigir, com o código do lead de cada um. */
 export async function paraRedigir(filtro: { clienteId: string; ids?: string[]; limite: number }): Promise<ParaRedigir[]> {
   let q = admin.from("yt_comentarios")
-    .select("id, texto, autor_nome, video_id, video_titulo, categoria, procedimentos, urgente, resumo, lead_id, conversa_de, comentario_id, publicado_em")
+    .select("id, texto, autor_nome, video_id, video_titulo, categoria, procedimentos, urgente, resumo, lead_id, conversa_de, comentario_id, publicado_em, aviso_video_id, aviso_de")
     .eq("cliente_id", filtro.clienteId).is("deleted_at", null);
   q = filtro.ids ? q.in("id", filtro.ids) : q.eq("resposta", "redigir").order("probabilidade", { ascending: false }).order("publicado_em", { ascending: false });
   const { data } = await q.limit(filtro.limite);
@@ -375,6 +381,22 @@ export async function paraRedigir(filtro: { clienteId: string; ids?: string[]; l
   const { data: catalogo } = linhas.length
     ? await admin.from("yt_videos").select("video_id, titulo, descricao").eq("cliente_id", filtro.clienteId).is("deleted_at", null).limit(1000)
     : { data: [] };
+  // aviso de vídeo novo (0023): o vídeo, e a resposta que a pessoa já recebeu
+  const deAviso = linhas.filter((l) => l.aviso_video_id);
+  const doAviso = new Map<string, VideoCatalogo>();
+  const anterior = new Map<string, string | null>();
+  if (deAviso.length) {
+    const { data: vs, error: e1 } = await admin.from("yt_videos").select("video_id, titulo, descricao")
+      .eq("cliente_id", filtro.clienteId).in("video_id", [...new Set(deAviso.map((l) => l.aviso_video_id as string))]);
+    if (e1) throw new Falha(`Não consegui ler o vídeo do aviso (${e1.message}).`, 500);
+    for (const v of vs ?? []) doAviso.set(v.video_id, v as VideoCatalogo);
+    const originais = deAviso.map((l) => l.aviso_de).filter(Boolean) as string[];
+    const { data: os, error: e2 } = originais.length
+      ? await admin.from("yt_comentarios").select("id, resposta, rascunho").in("id", originais)
+      : { data: [], error: null };
+    if (e2) throw new Falha(`Não consegui ler a resposta anterior (${e2.message}).`, 500);
+    for (const o of os ?? []) anterior.set(o.id, o.resposta === "publicada" ? o.rascunho : null);
+  }
   // continuação de conversa: a conversa até a mensagem, lida no YouTube na hora
   // (fonte da verdade: inclui o que o médico respondeu direto no YouTube)
   const conversas = new Map<string, string>();
@@ -399,7 +421,9 @@ export async function paraRedigir(filtro: { clienteId: string; ids?: string[]; l
     id: l.id, texto: l.texto, autor_nome: l.autor_nome, video_titulo: l.video_titulo, categoria: l.categoria,
     procedimentos: l.procedimentos ?? [], urgente: !!l.urgente, resumo: l.resumo, codigo: l.lead_id ? codigo.get(l.lead_id) ?? "" : "",
     lead_id: l.lead_id ?? null, conversa_de: l.conversa_de ?? null, conversa: conversas.get(l.id) ?? null,
-    videos: videosParecidos([l.texto, l.resumo ?? "", ...(l.procedimentos ?? [])].join(" "), (catalogo ?? []) as VideoCatalogo[], l.video_id),
+    videos: l.aviso_video_id ? [doAviso.get(l.aviso_video_id)].filter((v) => !!v)
+      : videosParecidos([l.texto, l.resumo ?? "", ...(l.procedimentos ?? [])].join(" "), (catalogo ?? []) as VideoCatalogo[], l.video_id),
+    aviso: l.aviso_video_id ? { ja_respondida: !!l.aviso_de, resposta_anterior: l.aviso_de ? anterior.get(l.aviso_de) ?? null : null } : null,
   }));
 }
 
@@ -479,8 +503,9 @@ export async function aprenderComEdicoes(clienteId: string): Promise<{ propostas
 // a IA agrupa as perguntas dos comentários em temas de vídeo; o médico escolhe
 // quais viram conteúdo. Ficam em yt_pautas (0015).
 
-// categorias em que a pessoa pergunta algo que um vídeo pode responder
-const CATEGORIAS_PAUTA = ["duvida_geral", "sintoma", "tratamento", "pos_operatorio", "agendamento", "preco"];
+// categorias em que a pessoa pergunta algo que um vídeo pode responder (pautas
+// e avisos de vídeo novo)
+export const CATEGORIAS_PERGUNTA = ["duvida_geral", "sintoma", "tratamento", "pos_operatorio", "agendamento", "preco"];
 const MAX_COMENTARIOS_PAUTA = 220;
 
 const SISTEMA_PAUTAS = `Você ajuda um médico ortopedista (quadril) a decidir os próximos vídeos do canal dele no YouTube.
@@ -518,7 +543,8 @@ export async function acharPautas(clienteId: string): Promise<{ pautas: number; 
   const { data } = await admin.from("yt_comentarios")
     .select("id, texto, curtidas, procedimentos")
     .eq("cliente_id", clienteId).eq("triagem", "feita").is("deleted_at", null)
-    .in("categoria", CATEGORIAS_PAUTA)
+    .in("categoria", CATEGORIAS_PERGUNTA)
+    .is("aviso_de", null)
     .order("publicado_em", { ascending: false }).limit(MAX_COMENTARIOS_PAUTA);
   const comentarios = (data ?? []).filter((c) => String(c.texto).trim().length >= 15);
   if (comentarios.length < 5) throw new Falha("Ainda há poucas perguntas triadas para achar pautas. Rode mais varreduras e volte aqui.", 409);

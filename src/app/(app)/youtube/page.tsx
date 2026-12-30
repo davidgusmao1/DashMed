@@ -10,6 +10,7 @@ import Carregando from "../loading";
 import { lerFiltroDaUrl, lerResumoYoutube, POR_PAGINA, usaPorcentagens } from "@/lib/busca-youtube";
 import { type Comentario, LINK_VIDEO, ORDENS_FILA, type Resumo, ROTULO_ETAPA, type Varredura } from "@/lib/youtube";
 import AprenderEdicoes from "./aprender";
+import Avisos, { type PessoaAviso, type VideoAviso } from "./avisos";
 import Atualizador from "./atualizador";
 import BarraBusca from "./busca";
 import BuscarLead from "./buscar-lead";
@@ -28,6 +29,7 @@ import Varrer from "./varrer";
 // acompanha cada lead.
 const ABAS = [
   { id: "fila", rotulo: "Respostas para revisar" },
+  { id: "avisos", rotulo: "Vídeos novos" },
   { id: "leads", rotulo: "Leads (CRM)" },
   { id: "comentarios", rotulo: "Comentários lidos" },
   { id: "resultados", rotulo: "Resultados" },
@@ -44,6 +46,59 @@ async function titulosIndicados(clienteId: string, itens: { video_sugerido?: str
   if (!ids.length) return {};
   const { data } = await supabase.from("yt_videos").select("video_id, titulo").eq("cliente_id", clienteId).in("video_id", ids);
   return Object.fromEntries((data ?? []).map((v) => [v.video_id, v.titulo as string])) as Record<string, string>;
+}
+
+// vídeo novo avisa quem perguntou (0023): o que a pessoa já recebeu, e em que pé está o aviso
+const SITUACAO: Record<string, string> = {
+  nenhuma: "sem resposta", redigir: "IA vai escrever", rascunho: "resposta na fila", falhou: "resposta na fila (problema)", publicando: "publicando", ignorada: "ignorado por você",
+};
+const ESTADO_AVISO: Record<string, string> = {
+  nenhuma: "fora da fila", redigir: "a IA está escrevendo", rascunho: "na fila", falhou: "na fila com problema", publicando: "publicando", publicada: "publicado(s)", ignorada: "ignorado(s)",
+};
+const DIAS_VIDEOS = 30;
+
+/** Os vídeos dos últimos 30 dias e os mais antigos que ainda têm gente na lista. */
+async function carregarAvisos(clienteId: string): Promise<{ videos: VideoAviso[]; cortou: boolean }> {
+  const campos = "video_id, titulo, publicado_em, avisos_em, avisos_msg, avisos_falhou";
+  const desde = new Date(Date.now() - DIAS_VIDEOS * 86_400_000).toISOString();
+  const [recentes, lista] = await Promise.all([
+    supabase.from("yt_videos").select(campos).eq("cliente_id", clienteId).is("deleted_at", null).gte("publicado_em", desde).order("publicado_em", { ascending: false }).limit(300),
+    supabase.from("yt_avisos").select("id, video_id, comentario, porque, estado, msg, resposta_id").eq("cliente_id", clienteId).order("criado_em", { ascending: false }).limit(1000),
+  ]);
+  if (recentes.error ?? lista.error) throw new Error((recentes.error ?? lista.error)!.message);
+  const avisos = lista.data ?? [];
+  const videos = recentes.data ?? [];
+  const faltam = [...new Set(avisos.filter((a) => a.estado === "sugerido").map((a) => a.video_id as string))].filter((id) => !videos.some((v) => v.video_id === id));
+  if (faltam.length) {
+    const { data, error } = await supabase.from("yt_videos").select(campos).eq("cliente_id", clienteId).in("video_id", faltam);
+    if (error) throw new Error(error.message);
+    videos.push(...(data ?? []));
+  }
+  // os comentários em que perguntaram e as respostas preparadas (200 por vez: o endereço da consulta tem limite)
+  const ids = [...new Set(avisos.flatMap((a) => [a.comentario, a.resposta_id]).filter(Boolean))] as string[];
+  const partes = await Promise.all(Array.from({ length: Math.ceil(ids.length / 200) }, (_, i) =>
+    supabase.from("yt_comentarios").select("id, comentario_id, thread_id, conversa_de, video_id, video_titulo, autor_nome, texto, publicado_em, resposta, ja_respondido, publicada_em").in("id", ids.slice(i * 200, (i + 1) * 200))));
+  const erro = partes.find((p) => p.error)?.error;
+  if (erro) throw new Error(erro.message);
+  const linha = new Map(partes.flatMap((p) => p.data ?? []).map((c) => [c.id as string, c]));
+  const pessoas = new Map<string, PessoaAviso[]>();
+  for (const a of avisos) {
+    const c = linha.get(a.comentario);
+    if (!c) continue;
+    const r = a.resposta_id ? linha.get(a.resposta_id) : null;
+    const p: PessoaAviso = {
+      id: a.id, estado: a.estado, porque: a.porque, msg: a.msg, autor_nome: c.autor_nome, texto: c.texto, publicado_em: c.publicado_em, video_titulo: c.video_titulo,
+      link: LINK_VIDEO(c.video_id, c.conversa_de ? c.thread_id : c.comentario_id),
+      situacao: c.resposta === "publicada" ? `respondida${c.publicada_em ? ` em ${new Date(c.publicada_em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}`
+        : c.ja_respondido ? "você respondeu no YouTube" : SITUACAO[c.resposta] ?? c.resposta,
+      aviso: r ? ESTADO_AVISO[r.resposta] ?? r.resposta : null,
+    };
+    pessoas.set(a.video_id, [...(pessoas.get(a.video_id) ?? []), p]);
+  }
+  return {
+    cortou: avisos.length >= 1000,
+    videos: videos.map((v) => ({ ...v, pessoas: (pessoas.get(v.video_id) ?? []).sort((x, y) => (x.publicado_em < y.publicado_em ? 1 : -1)) })) as VideoAviso[],
+  };
 }
 
 type Parametros = { aba?: string; f?: string; proc?: string; video?: string; ordem?: string; q?: string; b?: string; o?: string; p?: string; yt?: string };
@@ -67,7 +122,7 @@ async function carregar(emFoco: { id: string }, aba: string, params: Parametros)
   let conteudo: React.ReactNode = null;
   if (aba === "fila") {
     // a fila inteira, leve, só para contar os filtros (fila passa de 1.000? então já é outro problema)
-    const { data: toda } = await supabase.from("yt_comentarios").select("urgente, conversa_de, procedimentos, video_id, video_titulo, revisada_em, resposta")
+    const { data: toda } = await supabase.from("yt_comentarios").select("urgente, conversa_de, procedimentos, video_id, video_titulo, revisada_em, resposta, aviso_video_id")
       .eq("cliente_id", emFoco.id).in("resposta", ["rascunho", "falhou"]).is("deleted_at", null).limit(1000);
     const procs = new Map<string, number>();
     const vids = new Map<string, { id: string; titulo: string; n: number }>();
@@ -82,20 +137,22 @@ async function carregar(emFoco: { id: string }, aba: string, params: Parametros)
       urgentes: (toda ?? []).filter((c) => c.urgente).length,
       conversas: (toda ?? []).filter((c) => c.conversa_de).length,
       revisadas: (toda ?? []).filter((c) => c.revisada_em && c.resposta === "rascunho").length,
+      avisos: (toda ?? []).filter((c) => c.aviso_video_id).length,
       procedimentos: [...procs].sort((a, b) => b[1] - a[1]),
       videos: [...vids.values()].sort((a, b) => b.n - a.n),
     };
     const filtro: FiltroFila = {
-      f: f === "urgente" || f === "conversa" || f === "revisada" ? f : "",
+      f: f === "urgente" || f === "conversa" || f === "revisada" || f === "aviso" ? f : "",
       proc: proc && procs.has(proc) ? proc : "",
       video: video && vids.has(video) ? video : "",
       ordem: ORDENS_FILA.find((o) => o.id === ordem)?.id ?? "",
     };
     let q = supabase.from("yt_comentarios")
-      .select("id, comentario_id, thread_id, conversa_de, video_id, video_titulo, autor_nome, autor_foto_url, texto, publicado_em, curtidas, ja_respondido, triagem, probabilidade, categoria, procedimentos, urgente, resumo, resposta, rascunho, rascunho_editado, sugestao_ia, resposta_msg, publicada_em, lead_id, video_sugerido, consulta_pct, cirurgia_pct, socio_pct, socio_motivo, revisada_em", { count: "exact" })
+      .select("id, comentario_id, thread_id, conversa_de, video_id, video_titulo, autor_nome, autor_foto_url, texto, publicado_em, curtidas, ja_respondido, triagem, probabilidade, categoria, procedimentos, urgente, resumo, resposta, rascunho, rascunho_editado, sugestao_ia, resposta_msg, publicada_em, lead_id, video_sugerido, consulta_pct, cirurgia_pct, socio_pct, socio_motivo, revisada_em, aviso_video_id, aviso_de", { count: "exact" })
       .eq("cliente_id", emFoco.id).in("resposta", ["rascunho", "falhou"]).is("deleted_at", null);
     if (filtro.f === "urgente") q = q.eq("urgente", true);
     if (filtro.f === "conversa") q = q.not("conversa_de", "is", null);
+    if (filtro.f === "aviso") q = q.not("aviso_video_id", "is", null);
     // barra verde (0021): as revisadas e as que vieram prontas da busca
     if (filtro.f === "revisada") q = q.eq("resposta", "rascunho").not("revisada_em", "is", null);
     // literal de array com aspas: o nome do procedimento tem espaço e parênteses
@@ -110,8 +167,8 @@ async function carregar(emFoco: { id: string }, aba: string, params: Parametros)
     const lista = (data ?? []) as Comentario[];
     const ids = [...new Set(lista.map((c) => c.lead_id).filter(Boolean))] as string[];
     const { data: leads } = ids.length ? await supabase.from("leads").select("id, codigo").in("id", ids) : { data: [] };
-    // continuação de conversa: o comentário original e a resposta que foi dada
-    const topoIds = [...new Set(lista.map((c) => c.conversa_de).filter(Boolean))] as string[];
+    // continuação de conversa e aviso a quem já tinha resposta: o comentário original e a resposta que foi dada
+    const topoIds = [...new Set(lista.map((c) => c.conversa_de ?? c.aviso_de).filter(Boolean))] as string[];
     const { data: topos } = topoIds.length
       ? await supabase.from("yt_comentarios").select("id, texto, rascunho, resposta, ja_respondido").in("id", topoIds)
       : { data: [] };
@@ -133,6 +190,9 @@ async function carregar(emFoco: { id: string }, aba: string, params: Parametros)
         {(count ?? 0) > lista.length && <p className="text-xs text-zinc-500">Mostrando {lista.length} de {count}. As próximas aparecem conforme estas forem publicadas ou ignoradas.</p>}
       </div>
     );
+  } else if (aba === "avisos") {
+    const a = await carregarAvisos(emFoco.id);
+    conteudo = <Avisos clienteId={emFoco.id} videos={a.videos} cortou={a.cortou} />;
   } else if (aba === "leads") {
     const { data } = await supabase.from("leads")
       .select("id, nome, foto_url, codigo, etapa, probabilidade, procedimentos, proximo_passo_em, atualizado_em, paciente_id")
@@ -214,7 +274,7 @@ async function carregar(emFoco: { id: string }, aba: string, params: Parametros)
   } else {
     const { data } = await supabase.from("yt_comentarios")
       .select(`id, comentario_id, video_id, video_titulo, autor_nome, texto, publicado_em, triagem, probabilidade, categoria, urgente, resposta, ja_respondido, lead_id, conversa_de, consulta_pct, cirurgia_pct, socio_pct, socio_motivo, ${CAMPOS_RESPONDER}`)
-      .eq("cliente_id", emFoco.id).is("deleted_at", null).order("publicado_em", { ascending: false }).limit(100);
+      .eq("cliente_id", emFoco.id).is("deleted_at", null).is("aviso_de", null).order("publicado_em", { ascending: false }).limit(100);
     const lidos = (data ?? []) as unknown as ItemComentario[];
     // o código do lead aparece ao lado e no editor da resposta (0021)
     const leadIds = [...new Set(lidos.map((c) => c.lead_id).filter(Boolean))] as string[];
@@ -296,7 +356,7 @@ function Tela() {
         {ABAS.map((a) => (
           <Link key={a.id} href={`/youtube?aba=${a.id}`}
             className={`shrink-0 border-b-2 px-3 py-2 ${aba === a.id ? "border-teal-700 font-semibold text-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-800"}`}>
-            {a.rotulo}{a.id === "fila" && r?.para_revisar ? ` (${r.para_revisar})` : ""}
+            {a.rotulo}{a.id === "fila" && r?.para_revisar ? ` (${r.para_revisar})` : a.id === "avisos" && r?.avisos ? ` (${r.avisos})` : ""}
           </Link>
         ))}
       </nav>

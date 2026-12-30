@@ -19,18 +19,22 @@
 //   resposta com a barra verde na fila (revisada_em, 0021).
 // aprender / pautas: a IA propõe (regras de treinamento, temas de vídeo); a
 //   equipe decide na tela o que fica.
+// avisos_procurar / avisos_preparar (David, 30/12/26: vídeo novo avisa quem
+//   perguntou): a IA acha quem já tinha perguntado o que o vídeo responde; os
+//   escolhidos pelo médico ganham um texto na fila de revisão (avisos.ts, 0023).
 // buscar: a IA traduz a frase de busca em critérios; quem acha é o banco
 //   (buscar_comentarios, 0020) e a tela mostra os critérios para conferir.
 // buscar_youtube: com os critérios, busca direto no YouTube e grava no DashMed
 //   o que ainda não estava (só lê; não responde nada).
 import { administra, admin, CORS, corpoJson, ehUuid, enxerga, Falha, quemPediu, responder, respostaDeErro } from "../_shared/base.ts";
+import { MAX_AVISOS, prepararAvisos, procurarQuemPerguntou } from "../_shared/avisos.ts";
 import { buscarNoYoutube, interpretarBusca } from "../_shared/busca.ts";
 import { acharPautas, aprenderComEdicoes, carregarConfig, ESTADOS_RESPONDIVEIS, gravarRedacao, paraRedigir, redigir } from "../_shared/seller.ts";
 import { canalConectado, canalJaRespondeu, gastarCota, publicarResposta, tokenDeAcesso } from "../_shared/youtube.ts";
 
 type Pedido = {
   acao?: string; comentario_id?: string; cliente_id?: string; texto?: string; instrucao?: string; sobrescrever?: boolean;
-  marcar?: boolean; filtro?: Record<string, unknown>;
+  marcar?: boolean; filtro?: Record<string, unknown>; video_id?: string; avisos?: unknown;
 };
 
 type Ligacao = { lead_id: string | null; codigo: string | null; motivo: string | null; descartados: number };
@@ -89,9 +93,26 @@ Deno.serve(async (req) => {
       return responder({ ok: true, youtube: await buscarNoYoutube(p.cliente_id, p.filtro) });
     }
 
+    // vídeo novo avisa quem perguntou (30/12/26)
+    if (p.acao === "avisos_procurar") {
+      if (!ehUuid(p.cliente_id)) throw new Falha("Cliente inválido.");
+      if (!enxerga(eu, p.cliente_id)) throw new Falha("Cliente não encontrado.", 404);
+      if (typeof p.video_id !== "string" || !/^[\w-]{6,20}$/.test(p.video_id)) throw new Falha("Vídeo inválido.");
+      const r = await procurarQuemPerguntou(p.cliente_id, p.video_id);
+      return responder({ ok: true, mensagem: r.msg, novos: r.novos });
+    }
+    if (p.acao === "avisos_preparar") {
+      if (!ehUuid(p.cliente_id)) throw new Falha("Cliente inválido.");
+      if (!enxerga(eu, p.cliente_id)) throw new Falha("Cliente não encontrado.", 404);
+      const ids = Array.isArray(p.avisos) ? [...new Set(p.avisos)] : [];
+      if (!ids.length || !ids.every(ehUuid)) throw new Falha("Escolha quem você quer avisar.");
+      if (ids.length > MAX_AVISOS) throw new Falha(`Prepare até ${MAX_AVISOS} avisos por vez.`);
+      return responder({ ok: true, ...(await prepararAvisos(p.cliente_id, ids)) });
+    }
+
     if (!ehUuid(p.comentario_id)) throw new Falha("Comentário inválido.");
     const { data: c } = await admin.from("yt_comentarios")
-      .select("id, cliente_id, comentario_id, resposta, rascunho, rascunho_editado, lead_id, pode_responder, conversa_de, publicado_em, texto, autor_canal_id, ja_respondido, categoria")
+      .select("id, cliente_id, comentario_id, resposta, rascunho, rascunho_editado, lead_id, pode_responder, conversa_de, publicado_em, texto, autor_canal_id, ja_respondido, categoria, aviso_video_id, aviso_de, lido_em")
       .eq("id", p.comentario_id).is("deleted_at", null).maybeSingle();
     if (!c || !enxerga(eu, c.cliente_id)) throw new Falha("Comentário não encontrado.", 404);
 
@@ -126,6 +147,11 @@ Deno.serve(async (req) => {
       if (texto.length < 2) throw new Falha("A resposta está vazia.");
       if (texto.length > 2000) throw new Falha("Resposta longa demais (até 2.000 caracteres).");
       podeGanharResposta();
+      // aviso de vídeo que saiu do ar mandaria a pessoa procurar o que não existe
+      if (c.aviso_video_id) {
+        const { data: v } = await admin.from("yt_videos").select("deleted_at").eq("cliente_id", c.cliente_id).eq("video_id", c.aviso_video_id).maybeSingle();
+        if (!v || v.deleted_at) throw new Falha("O vídeo deste aviso não está mais público no canal. Nada foi publicado; ignore este aviso.", 409);
+      }
 
       const config = await carregarConfig(c.cliente_id);
       const inicioDoDia = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
@@ -148,13 +174,18 @@ Deno.serve(async (req) => {
         const canal = await canalConectado(c.cliente_id);
         const token = await tokenDeAcesso(c.cliente_id);
         await gastarCota(c.cliente_id, 1);
-        // continuação de conversa: só conta resposta do canal depois da mensagem
-        if (await canalJaRespondeu(token, c.comentario_id, canal.canal_id, c.conversa_de ? c.publicado_em : undefined)) {
+        // continuação de conversa: só conta resposta do canal depois da
+        // mensagem; aviso a quem já foi respondido (0023): só depois de preparado
+        const depoisDe = c.aviso_de ? c.lido_em : c.conversa_de ? c.publicado_em : undefined;
+        if (await canalJaRespondeu(token, c.comentario_id, canal.canal_id, depoisDe)) {
           await admin.from("yt_comentarios").update({
-            resposta: "ignorada", ja_respondido: true, resposta_msg: "Você já respondeu este comentário direto no YouTube; a DashMed não publicou nada.",
+            resposta: "ignorada", ja_respondido: true,
+            resposta_msg: c.aviso_de ? "Você já escreveu nesta conversa depois que o aviso foi preparado; a DashMed não publicou nada."
+              : "Você já respondeu este comentário direto no YouTube; a DashMed não publicou nada.",
           }).eq("id", c.id);
           if (c.lead_id) await admin.from("leads").update({ etapa: "respondido" }).eq("id", c.lead_id).eq("etapa", "novo");
-          throw new Falha("Você já respondeu este comentário direto no YouTube. Nada foi publicado.", 409);
+          throw new Falha(c.aviso_de ? "Você já escreveu nesta conversa depois que o aviso foi preparado. Nada foi publicado."
+            : "Você já respondeu este comentário direto no YouTube. Nada foi publicado.", 409);
         }
         await gastarCota(c.cliente_id, 51);
         const idYoutube = await publicarResposta(token, c.comentario_id, texto);

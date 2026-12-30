@@ -2,14 +2,16 @@
 // começando pelos comentários mais recentes aos mais antigos").
 //
 // Um passo por execução (o relógio da edge é curto), encadeados:
-//   ler_novos → [videos, 1x/dia] → conversas → triar (lotes de 40) → redigir (lotes de 6) → [estimar] → ler_historico → ...
+//   ler_novos → [videos, 1x/dia] → conversas → triar (lotes de 40) → redigir (lotes de 6) → [estimar] → [avisos] → ler_historico → ...
 // - ler_novos: do topo até o comentário mais novo já lido;
 // - ler_historico: a próxima página para trás, guardada em historico_token;
 // - triar: a IA dá probabilidade, procedimento, urgência; quem qualifica vira
 //   lead (um por pessoa) e entra na fila de resposta;
 // - redigir: a IA escreve a resposta; fica como rascunho para o médico publicar;
 // - estimar: as porcentagens de consulta, cirurgia e socioeconômica (0019) dos
-//   comentários triados antes delas; acaba quando todos têm (pct_em).
+//   comentários triados antes delas; acaba quando todos têm (pct_em);
+// - avisos: para cada vídeo novo, quem já tinha perguntado aquilo (0023). Só
+//   sugere; preparar o aviso é o médico, na tela.
 // Teto de passos por rodada (custo de IA previsível); a rodada seguinte (cron
 // de hora em hora ou botão) continua de onde parou. Travou? O vigia marca erro.
 //
@@ -22,6 +24,7 @@ import {
 } from "../_shared/base.ts";
 import { type Avaliacao, carregarConfig, estimarPorcentagens, gravarRedacao, paraRedigir, qualifica, redigir, triar } from "../_shared/seller.ts";
 import { canalConectado, gastarCota, lerPagina, mensagensDaConversa, tokenDeAcesso, type ComentarioLido, videosDoCanal } from "../_shared/youtube.ts";
+import { procurarNosVideosNovos, temVideoSemProcura } from "../_shared/avisos.ts";
 import { gravarLidos, semBloqueados } from "../_shared/leitura.ts";
 import { mensagensDepoisDoCanal } from "../_shared/texto.ts";
 
@@ -295,11 +298,12 @@ async function passoEstimar(clienteId: string): Promise<string> {
  *  primeira rodada a mesma pessoa recebeu duas respostas em comentários
  *  diferentes, o que no YouTube parece spam). Se a pessoa já tem resposta na
  *  fila, sendo publicada, ou publicada há menos de 7 dias, este comentário fica
- *  no histórico do lead sem gerar outra resposta. */
+ *  no histórico do lead sem gerar outra resposta. O aviso de vídeo novo (0023)
+ *  não conta: pergunta nova da pessoa vale mais que o aviso. */
 async function jaTemRespostaDaPessoa(leadId: string, comentarioId: string): Promise<boolean> {
   const seteDias = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const { count } = await admin.from("yt_comentarios").select("id", { count: "exact", head: true })
-    .eq("lead_id", leadId).neq("id", comentarioId).is("deleted_at", null)
+    .eq("lead_id", leadId).neq("id", comentarioId).is("deleted_at", null).is("aviso_de", null)
     .or(`resposta.in.(rascunho,falhou,publicando),and(resposta.eq.publicada,publicada_em.gte.${seteDias})`);
   return (count ?? 0) > 0;
 }
@@ -313,8 +317,9 @@ async function passoRedigir(clienteId: string): Promise<string> {
   let juntados = 0;
   for (const it of candidatos) {
     if (itens.length >= LOTE_REDACAO) break;
-    // continuação de conversa: a regra é uma por conversa (aplicada ao ler)
-    if (!it.conversa_de && it.lead_id && (pessoasDoLote.has(it.lead_id) || await jaTemRespostaDaPessoa(it.lead_id, it.id))) {
+    // continuação de conversa: a regra é uma por conversa (aplicada ao ler);
+    // aviso de vídeo novo: já conferida ao preparar (preparar_avisos, 0023)
+    if (!it.conversa_de && !it.aviso && it.lead_id && (pessoasDoLote.has(it.lead_id) || await jaTemRespostaDaPessoa(it.lead_id, it.id))) {
       juntados++;
       await admin.from("yt_comentarios").update({
         resposta: "nenhuma", resposta_msg: "Mesma pessoa de outro comentário que já tem resposta (na fila ou publicada há menos de 7 dias): uma resposta por vez.",
@@ -388,12 +393,14 @@ async function passo(clienteId: string): Promise<void> {
       msg = await passoTriar(clienteId);
     } else if (atual === "estimar") {
       msg = await passoEstimar(clienteId);
+    } else if (atual === "avisos") {
+      msg = await procurarNosVideosNovos(clienteId);
     } else {
       msg = await passoRedigir(clienteId);
     }
     const passos = v.passos + 1;
     // o que fazer a seguir: primeiro esvaziar a triagem, depois a redação, as
-    // porcentagens dos já triados (0019), e então avançar no histórico
+    // porcentagens dos já triados (0019), os vídeos novos (0023), e então avançar no histórico
     const { data: depois } = await admin.from("yt_varreduras").select("historico_token, historico_completo").eq("cliente_id", clienteId).single();
     let proximo: string | null = null;
     const catalogoVelho = !v.videos_em || Date.now() - Date.parse(v.videos_em) > CATALOGO_VALE_MS;
@@ -402,6 +409,8 @@ async function passo(clienteId: string): Promise<void> {
     else if (await contar(clienteId, "triagem", "pendente")) proximo = "triar";
     else if (await contar(clienteId, "resposta", "redigir")) proximo = "redigir";
     else if ((await semPorcentagens(clienteId, "id", true)).count) proximo = "estimar";
+    // depois da triagem: a procura usa a categoria de cada comentário
+    else if (await temVideoSemProcura(clienteId)) proximo = "avisos";
     else if (!depois?.historico_completo && depois?.historico_token) proximo = "ler_historico";
 
     if (!proximo || passos >= MAX_PASSOS) {
